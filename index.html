@@ -91,7 +91,7 @@
 <body>
 
 <div id="ui">
-  <h1>SLAP TAG <span>XR</span> <small style="font-size:11px;color:#8a93a3">v21</small></h1>
+  <h1>SLAP TAG <span>XR</span> <small style="font-size:11px;color:#8a93a3">v22</small></h1>
   <input id="roomInput" placeholder="Código de sala (ej. mono42)" maxlength="20" autocomplete="off">
   <div class="row">
     <button id="btnCreate">Crear sala</button>
@@ -139,7 +139,7 @@ const CONFIG = {
   gorillaMode: true,            // true = vista baja estilo gorila (el suelo queda cerca de tus manos)
   gorillaHeadHeight: 0.45,      // m: altura de los ojos del modelo (= tu vista en VR, así el mono y sus brazos tienen tu tamaño)
   vrHeadHeight: 0.45,           // m: altura de tu vista dentro del juego (siempre abajo, casi a ras del suelo)
-  armHangGap: 0.03,             // m en el juego: de pie con los brazos colgando, tus manos quedan esto sobre el suelo (brazos largos que llegan al suelo)
+  armHangGap: 0.035,            // m en el juego: de pie con los brazos colgando, tus manos quedan esto SOBRE el suelo (así no flotas)
   armStickSpeed: 0.4,           // joystick IZQUIERDO arriba/abajo = brazos más largos/cortos (se guarda)
   floorStickSpeed: 0.3,         // m/s: joystick IZQUIERDO arriba/abajo = subir/bajar el suelo (se guarda)
   pushBoost: 2.2,               // compensa que te encogemos: cuánto impulso dan tus empujones en VR
@@ -701,7 +701,7 @@ function updateDesktopPose(dt) {
 
 renderer.xr.addEventListener('sessionstart', () => {
   ensureAudio();
-  heightMeasure.t = 0; heightMeasure.maxEye = 0; heightMeasure.done = false;
+  heightMeasure.t = 0; heightMeasure.maxEye = 0; heightMeasure.done = false; heightMeasure.hang = 0; heightMeasure.hangSum = 0; heightMeasure.hangN = 0;
   applyHeight(true); // provisional (ojos a 1.53 m ≈ persona de 1.65 m) mientras mide
   if (document.pointerLockElement) document.exitPointerLock();
 });
@@ -716,7 +716,7 @@ renderer.xr.addEventListener('sessionend', () => {
 /* Mide tu altura UNA sola vez al entrar en VR (los 2 primeros segundos, en silencio)
    y te encoge para que tu vista quede a vrHeadHeight y el suelo a tu alcance.
    Nunca se vuelve a recalibrar mientras juegas. */
-const heightMeasure = { t: 0, maxEye: 0, done: false, eye: 1.53 };
+const heightMeasure = { t: 0, maxEye: 0, done: false, eye: 1.53, hang: 0, hangSum: 0, hangN: 0 };
 let armAdj = 0; // ajuste manual del largo de brazos (joystick izquierdo), se guarda
 try { const v = parseFloat(localStorage.getItem('slaptag-arms')); if (Number.isFinite(v)) armAdj = clamp(v, -0.5, 1); } catch (_) {}
 let armFactor = 1; // cuánto se alejan tus manos de tu cabeza en el juego por cada metro real
@@ -730,7 +730,8 @@ function applyHeight(on, eye = heightMeasure.eye) {
   const s = CONFIG.vrHeadHeight / eye;
   view.scale.setScalar(s);
   view.position.y = 0;
-  const hang = 0.477 * eye; // distancia real ojos → muñecas con los brazos colgando
+  // distancia real ojos → mandos con los brazos colgando (medida; si no, 0.53 × ojos)
+  const hang = clamp(heightMeasure.hang || 0.53 * eye, 0.42 * eye, 0.65 * eye);
   armFactor = (CONFIG.vrHeadHeight - CONFIG.handRadius - CONFIG.armHangGap) / hang * (1 + armAdj);
 }
 function measureHeight(dt) {
@@ -738,8 +739,18 @@ function measureHeight(dt) {
   if (!heightMeasure.done) {
     heightMeasure.t += dt;
     heightMeasure.maxEye = Math.max(heightMeasure.maxEye, camera.position.y);
+    // también mide dónde quedan tus mandos relajados (el más bajo de los dos)
+    const ses = renderer.xr.getSession(), fr = renderer.xr.getFrame(), ref = renderer.xr.getReferenceSpace();
+    if (ses && fr && ref) {
+      let low = Infinity;
+      for (const src of ses.inputSources) {
+        try { const p = src.gripSpace && fr.getPose(src.gripSpace, ref); if (p) low = Math.min(low, p.transform.position.y); } catch (_) {}
+      }
+      if (Number.isFinite(low) && heightMeasure.t > 0.5) { heightMeasure.hangSum += camera.position.y - low; heightMeasure.hangN++; }
+    }
     if (heightMeasure.t > 2) {
       heightMeasure.done = true;
+      if (heightMeasure.hangN > 10) heightMeasure.hang = heightMeasure.hangSum / heightMeasure.hangN;
       if (heightMeasure.maxEye > 0.9) applyHeight(true, heightMeasure.maxEye);
     }
   }
@@ -1475,7 +1486,7 @@ function drawHUD() {
   if (elapsed < hudNext) return;
   hudNext = elapsed + 0.15;
   const players = 1 + [...remotes.keys()].filter(k => k !== 'dummy').length;
-  const l0 = 'v21 · ';
+  const l0 = 'v22 · ';
   const l1 = l0 + (roomCode ? `Sala: ${roomCode}  ·  Jugadores: ${players}` : 'Sin sala (modo solo)');
   const l2 = `Vel: ${loco.vel.length().toFixed(1)} m/s  ${loco.touching[0] || loco.touching[1] ? '· agarrado' : ''}`;
   const hands = renderer.xr.isPresenting
