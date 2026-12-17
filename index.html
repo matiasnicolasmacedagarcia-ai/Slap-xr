@@ -100,7 +100,7 @@
 <body>
 
 <div id="ui">
-  <h1>SLAP TAG <span>XR</span> <small style="font-size:11px;color:#8a93a3">v51</small></h1>
+  <h1>SLAP TAG <span>XR</span> <small style="font-size:11px;color:#8a93a3">v52</small></h1>
   <input id="nameInput" placeholder="Tu nombre" maxlength="16" autocomplete="off" style="text-transform:none">
   <input id="roomInput" placeholder="Código de sala (ej. mono42)" maxlength="20" autocomplete="off">
   <div class="row">
@@ -196,6 +196,7 @@ const CONFIG = {
   videoHeight: 480,
   videoFps: 24,
   videoMaxSeconds: 180,         // se detiene sola a los 3 minutos
+  skyTextMax: 40,               // letras máximas del texto en el cielo
   longArmsFactor: 1.45,         // mod menu "Brazos largos": cuánto más lejos llegan tus manos
   upperArmLength: 0.19,         // m: hombro → codo (con el brazo completo abajo queda RECTO hasta el suelo)
   forearmLength: 0.20,          // m: codo → mano
@@ -345,7 +346,9 @@ scene.add(sun);
 
 const camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.03, 120);
 const rig = new THREE.Group();          // el "cuerpo" del jugador; sus pies están en rig.position
-rig.position.set(0, 0, 2.5);
+const HOUSE = { x: 0, z: 3, H: 2.6, S: 3.6, WH: 1.5 }; // casita del árbol (donde apareces)
+const SPAWN = [HOUSE.x, HOUSE.H, HOUSE.z + 0.7];
+rig.position.set(SPAWN[0], SPAWN[1], SPAWN[2]);
 // "view" baja la cámara y los mandos para el modo gorila (view.position.y negativo)
 const view = new THREE.Group();
 rig.add(view);
@@ -393,6 +396,97 @@ for (const b of BOXES) {
   scene.add(m);
   parkObjects.push(m);
   colliders.push(new THREE.Box3().setFromObject(m));
+}
+
+/* ---------- Árboles con plataformas + casita del árbol (parque) ----------
+   Todo tiene colisión: puedes trepar troncos y pararte en las plataformas. */
+{
+  const WOOD = new THREE.MeshStandardMaterial({ color: 0x8b5a2b, roughness: 0.9 });
+  const PLANK = new THREE.MeshStandardMaterial({ color: 0xa8743f, roughness: 0.85 });
+  const BARK = new THREE.MeshStandardMaterial({ color: 0x5b3a1e, roughness: 1 });
+  const ROOF = new THREE.MeshStandardMaterial({ color: 0x8e2f25, roughness: 0.8, flatShading: true });
+  const LEAF = [0x3f8f3a, 0x4ea83f, 0x2f7a33].map(c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.9, flatShading: true }));
+  const EDGE = new THREE.LineBasicMaterial({ color: 0x3e2723 });
+  const LEAFG = new THREE.IcosahedronGeometry(1, 1);
+  const add = (m, solid = true) => { scene.add(m); parkObjects.push(m); if (solid) colliders.push(new THREE.Box3().setFromObject(m)); return m; };
+  const box = (w, h, d, x, y, z, mat, solid = true, edges = true) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, y, z);
+    if (edges) m.add(new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry), EDGE));
+    return add(m, solid);
+  };
+  const trunk = (x, z, h, r) => { // tronco redondo a la vista; colisión de caja
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.8, r, h, 9), BARK); m.position.set(x, h / 2, z);
+    scene.add(m); parkObjects.push(m);
+    colliders.push(new THREE.Box3(new THREE.Vector3(x - r * 0.85, 0, z - r * 0.85), new THREE.Vector3(x + r * 0.85, h, z + r * 0.85)));
+  };
+  const canopy = (x, y, z, s, seed) => {
+    for (let i = 0; i < 5; i++) {
+      const a = seed * 7 + i * 1.3, rr = i === 0 ? 0 : s * 0.55;
+      const m = new THREE.Mesh(LEAFG, LEAF[(seed + i) % 3]);
+      m.position.set(x + Math.cos(a) * rr, y + (i === 0 ? s * 0.35 : 0), z + Math.sin(a) * rr);
+      m.scale.setScalar(s * (i === 0 ? 0.85 : 0.6)); m.rotation.set(a, a * 2, 0);
+      scene.add(m); parkObjects.push(m);
+    }
+    // se puede parar encima de la copa
+    colliders.push(new THREE.Box3(new THREE.Vector3(x - s * 0.7, y - s * 0.4, z - s * 0.7), new THREE.Vector3(x + s * 0.7, y + s * 0.6, z + s * 0.7)));
+  };
+
+  // --- casita del árbol (donde apareces) ---
+  const { x: hx, z: hz, H, S, WH } = HOUSE, T = 0.12, hs = S / 2;
+  trunk(hx, hz, H, 0.45);
+  for (const [dx, dz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { // postes
+    const p = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, H, 7), BARK); p.position.set(hx + dx * (hs - 0.2), H / 2, hz + dz * (hs - 0.2));
+    scene.add(p); parkObjects.push(p);
+  }
+  box(S, 0.2, S, hx, H - 0.1, hz, PLANK);                                         // piso
+  box(S, WH, T, hx, H + WH / 2, hz - hs + T / 2, WOOD);                           // pared del fondo
+  for (const sx of [-1, 1]) {                                                     // paredes de los lados con ventana
+    const x = hx + sx * (hs - T / 2);
+    box(T, 0.7, S, x, H + 0.35, hz, WOOD);
+    box(T, 0.25, S, x, H + WH - 0.125, hz, WOOD);
+    for (const sz of [-1, 1]) box(T, 0.55, (S - 1.1) / 2, x, H + 0.975, hz + sz * (S + 1.1) / 4, WOOD);
+  }
+  const dw = 1.1, side = (S - dw) / 2;                                            // pared de enfrente con puerta
+  for (const sx of [-1, 1]) box(side, WH, T, hx + sx * (dw / 2 + side / 2), H + WH / 2, hz + hs - T / 2, WOOD);
+  box(dw, 0.35, T, hx, H + WH - 0.175, hz + hs - T / 2, WOOD);
+  box(S + 0.3, 0.12, S + 0.3, hx, H + WH + 0.06, hz, WOOD);                       // techo (te puedes subir)
+  const roof = new THREE.Mesh(new THREE.ConeGeometry(S * 0.82, 1.2, 4), ROOF);
+  roof.rotation.y = Math.PI / 4; roof.position.set(hx, H + WH + 0.72, hz); scene.add(roof); parkObjects.push(roof);
+  box(S, 0.15, 1.3, hx, H - 0.075, hz + hs + 0.65, PLANK);                       // balcón
+  for (const sx of [-1, 1]) box(0.08, 0.45, 1.3, hx + sx * (hs - 0.04), H + 0.225, hz + hs + 0.65, WOOD); // barandal
+  box(S, 0.45, 0.08, hx, H + 0.225, hz + hs + 1.26, WOOD);
+  // escalones alrededor del tronco para subir
+  for (let i = 0; i < 6; i++) {
+    const a = Math.PI * 0.5 + i * 1.05, y = 0.35 + i * 0.4;
+    box(0.55, 0.1, 0.4, hx + 2.5 + Math.cos(a) * 0.5, y, hz + 2.4 + Math.sin(a) * 0.5, PLANK);
+  }
+  const lamp = new THREE.PointLight(0xffc46b, 1.2, 5); lamp.position.set(hx, H + WH - 0.3, hz); scene.add(lamp); parkObjects.push(lamp);
+  const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.06, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffe0a0 })); bulb.position.copy(lamp.position); scene.add(bulb); parkObjects.push(bulb);
+  canopy(hx + 1.2, H + WH + 1.9, hz - 1.4, 1.7, 1);                               // copa del árbol sobre la casita
+  const bigTrunk = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.38, WH + 1.5, 9), BARK);
+  bigTrunk.position.set(hx + 1.2, H + WH + 0.6, hz - 1.4); scene.add(bigTrunk); parkObjects.push(bigTrunk);
+
+  // --- muchos árboles con plataformas ---
+  let seed = 7; const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; }; // igual para todos
+  const keepOut = [[hx - 3.5, hz - 3, hx + 3.5, hz + 5.5], [-7, -9.5, 7, 0], [-7, -0.5, -3, 3.5]];
+  const placed = [];
+  for (let tries = 0; placed.length < 18 && tries < 400; tries++) {
+    const a = rnd() * Math.PI * 2, r = 7 + rnd() * 20;
+    const x = Math.cos(a) * r, z = Math.sin(a) * r;
+    if (Math.abs(x) > 27 || Math.abs(z) > 27) continue;
+    if (keepOut.some(([x0, z0, x1, z1]) => x > x0 - 1.5 && x < x1 + 1.5 && z > z0 - 1.5 && z < z1 + 1.5)) continue;
+    if (placed.some(([px, pz]) => Math.hypot(px - x, pz - z) < 4.2)) continue;
+    placed.push([x, z]);
+    const h = 4 + rnd() * 4, tr = 0.25 + rnd() * 0.15;
+    trunk(x, z, h, tr);
+    const n = 1 + Math.floor(rnd() * 3);
+    for (let k = 0; k < n; k++) { // plataformas de madera a distintas alturas
+      const py = 1.0 + (k + rnd() * 0.6) * (h - 1.8) / n, ang = rnd() * Math.PI * 2, w = 1.3 + rnd() * 0.9;
+      const off = tr + w / 2 - 0.15;
+      box(w, 0.14, w * 0.8, x + Math.cos(ang) * off, py, z + Math.sin(ang) * off, PLANK);
+    }
+    canopy(x, h + 0.6, z, 1.3 + rnd() * 0.9, placed.length);
+  }
 }
 const parkColliders = colliders.slice();
 
@@ -1110,7 +1204,7 @@ function updateLocomotion(dt) {
   loco.prevLocal[0].copy(handLocal[0]);
   loco.prevLocal[1].copy(handLocal[1]);
 
-  if (rig.position.y < -30) { rig.position.set(0, 0, 2.5); loco.vel.set(0, 0, 0); }
+  if (rig.position.y < -30) { rig.position.set(SPAWN[0], SPAWN[1], SPAWN[2]); loco.vel.set(0, 0, 0); }
 }
 
 function resolveBody() {
@@ -1248,16 +1342,16 @@ function getOrCreateRemote(id, color) {
 function removeRemote(id) { const p = remotes.get(id); if (p) { p.dispose(); remotes.delete(id); } }
 
 // Muñeco de prueba local (para probar golpes sin otro jugador)
-const DUMMY_POS = [0, 0, 1.1]; // 1.4 m frente a donde apareces
+const DUMMY_POS = [SPAWN[0] + 1.0, SPAWN[1], SPAWN[2] - 0.9]; // junto a ti al aparecer
 function updateDummy() {
   const d = remotes.get('dummy');
   if (!d) return;
   const t = elapsed;
   d.setState({
-    h: [DUMMY_POS[0], DESKTOP_HEAD + Math.sin(t * 2) * 0.04, DUMMY_POS[2]],
+    h: [DUMMY_POS[0], DUMMY_POS[1] + DESKTOP_HEAD + Math.sin(t * 2) * 0.04, DUMMY_POS[2]],
     q: new THREE.Quaternion().setFromEuler(new THREE.Euler(0, Math.PI + Math.sin(t * 0.7) * 0.4, 0)).toArray(),
-    l: [DUMMY_POS[0] - 0.32, 0.15 + Math.abs(Math.sin(t * 3)) * 0.25, DUMMY_POS[2] + 0.15 + Math.cos(t * 3) * 0.12],
-    r: [DUMMY_POS[0] + 0.32, 0.15 + Math.abs(Math.cos(t * 3)) * 0.25, DUMMY_POS[2] + 0.15 + Math.sin(t * 3) * 0.12],
+    l: [DUMMY_POS[0] - 0.32, DUMMY_POS[1] + 0.15 + Math.abs(Math.sin(t * 3)) * 0.25, DUMMY_POS[2] + 0.15 + Math.cos(t * 3) * 0.12],
+    r: [DUMMY_POS[0] + 0.32, DUMMY_POS[1] + 0.15 + Math.abs(Math.cos(t * 3)) * 0.25, DUMMY_POS[2] + 0.15 + Math.sin(t * 3) * 0.12],
     c: 0xffb300,
   });
 }
@@ -1701,7 +1795,7 @@ function drawHUD() {
   if (elapsed < hudNext) return;
   hudNext = elapsed + 0.15;
   const players = 1 + [...remotes.keys()].filter(k => k !== 'dummy').length;
-  const l0 = `v51 · ${roleIcon(myRole())}${ID.name} · 🪙${coinText()} · `;
+  const l0 = `v52 · ${roleIcon(myRole())}${ID.name} · 🪙${coinText()} · `;
   const l1 = l0 + (roomCode ? `Sala: ${roomCode}  ·  Jugadores: ${players}` : 'Sin sala (modo solo)');
   let l2 = `Vel: ${loco.vel.length().toFixed(1)} m/s  ${loco.touching[0] || loco.touching[1] ? '· agarrado' : ''}`;
   if (GAME.active) {
@@ -1899,7 +1993,7 @@ ui.create.addEventListener('click', createRoom);
 /* ---------- Auto-actualización ----------
    GitHub Pages y el navegador del Quest guardan versiones viejas de la página.
    Al abrir (y cada minuto fuera de VR) revisamos si hay una versión más nueva y recargamos. */
-const MY_VERSION = 51;
+const MY_VERSION = 52;
 async function checkUpdate() {
   if (renderer.xr.isPresenting) return;
   try {
@@ -2009,7 +2103,7 @@ function setMyName(n) {
 async function modAction(act, targetFp) {
   const role = myRole();
   if (!role || !targetFp) return;
-  if (targetFp === CREATOR_FP && act !== 'unban' && act !== 'rainbow') { hudFlash('👑 No se puede contra el creador'); return; }
+  if (targetFp === CREATOR_FP && !['unban', 'rainbow', 'sky', 'tacos'].includes(act)) { hudFlash('👑 No se puede contra el creador'); return; }
   if ((act === 'mod' || act === 'unban') && role !== 'creator') return;
   const ts = Date.now();
   let msg;
@@ -2035,18 +2129,20 @@ async function handleModMsg(m) {
     delete MOD.certs[m.fp]; saveMod();
     if (m.fp === ID.fp) { MOD.tool = ''; hudFlash('Ya no eres moderador'); }
   } else if (m.t === 'modact') {
-    if (!m.pk || typeof m.by !== 'string' || typeof m.target !== 'string' || !['ban', 'kick', 'unban', 'rainbow'].includes(m.act)) return;
+    if (!m.pk || typeof m.by !== 'string' || typeof m.target !== 'string' || !['ban', 'kick', 'unban', 'rainbow', 'sky', 'tacos'].includes(m.act)) return;
     if (Math.abs(Date.now() - (+m.ts || 0)) > 120000) return;                   // órdenes viejas no valen
     if ((await fpOf(m.pk)) !== m.by) return;                                     // la llave debe ser de quien firma
     const isCreator = m.by === CREATOR_FP;
     const isMod = !isCreator && m.mc && !MOD.revoked.includes(m.by) && await verifyText(CREATOR_PUB, 'mod|' + m.by, m.mc);
     if (!isCreator && !isMod) return;                                            // solo creador o mods
     if (m.act === 'unban' && !isCreator) return;
-    if (m.target === CREATOR_FP && !['unban', 'rainbow'].includes(m.act)) return; // nadie banea al creador
+    if (m.target === CREATOR_FP && !['unban', 'rainbow', 'sky', 'tacos'].includes(m.act)) return; // nadie banea al creador
     if (!(await verifyText(m.pk, `${m.act}|${m.target}|${m.ts}`, m.sig))) return;
     if (isMod && !MOD.certs[m.by]) { MOD.certs[m.by] = m.mc; saveMod(); }
     if (m.act === 'unban') { MOD.bans = m.target === '*' ? [] : MOD.bans.filter(f => f !== m.target); saveMod(); hudFlash('Desbaneado'); renderModPanel(); return; }
     if (m.act === 'rainbow') { setRainbow(m.target === 'on'); return; }
+    if (m.act === 'tacos') { setTacos(m.target === 'on'); return; }
+    if (m.act === 'sky') { if (m.target.startsWith('T:')) setSkyText(m.target.slice(2), nameOfFp(m.by)); return; }
     if (m.act === 'ban' && !MOD.bans.includes(m.target)) { MOD.bans.push(m.target); saveMod(); }
     const who = nameOfFp(m.target);
     if (m.target === ID.fp) { beRemoved(m.act); return; }
@@ -2185,14 +2281,16 @@ const CHEATS = { longArms: false, fly: false, highJump: false, slowJump: false, 
 const TABLET_ITEMS = [
   ['fly', '🕊️ Volar'], ['highJump', '🦘 Saltar alto'], ['slowJump', '🐢 Salto lento'],
   ['lowGrav', '🌙 Baja gravedad'], ['highGrav', '🪨 Alta gravedad'], ['speed', '⚡ Speed boost'],
-  ['longArms', '💪 Brazos largos'], ['coins', '🪙 Monedas infinitas'], ['rainbow', '🌈 Mapa arcoíris'], ['close', '✖ Cerrar'],
+  ['longArms', '💪 Brazos largos'], ['coins', '🪙 Monedas infinitas'], ['skyText', '✏️ Texto en el cielo'], ['tacos', '🌮 Lluvia de tacos'], ['rainbow', '🌈 Mapa arcoíris'], ['close', '✖ Cerrar'],
 ];
-const TABLET = { open: false, xWas: false, cool: 0, cv: document.createElement('canvas') };
+const TABLET = { open: false, xWas: false, cool: 0, page: 'menu', text: '', wasTouch: false, keys: [], cv: document.createElement('canvas') };
+const TAB_ROW = 62, TAB_BTN = 54;
 TABLET.cv.width = 512; TABLET.cv.height = 800;
 TABLET.tex = new THREE.CanvasTexture(TABLET.cv); TABLET.tex.colorSpace = THREE.SRGBColorSpace;
 TABLET.mesh = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 0.25), new THREE.MeshBasicMaterial({ map: TABLET.tex, side: THREE.DoubleSide, transparent: true }));
 TABLET.mesh.visible = false; scene.add(TABLET.mesh);
 function drawTablet() {
+  if (TABLET.page === 'kbd') return drawKeyboard();
   const c = TABLET.cv.getContext('2d'), W = 512, H = 800;
   c.clearRect(0, 0, W, H);
   c.fillStyle = 'rgba(12,10,22,0.92)'; c.beginPath(); c.roundRect ? c.roundRect(4, 4, W - 8, H - 8, 36) : c.rect(4, 4, W - 8, H - 8); c.fill();
@@ -2200,11 +2298,11 @@ function drawTablet() {
   c.fillStyle = c.strokeStyle; c.font = 'bold 40px system-ui, sans-serif'; c.textAlign = 'center';
   c.fillText(myRole() === 'creator' ? '👑 MOD MENU' : '🛡️ MOD MENU', W / 2, 62);
   TABLET_ITEMS.forEach(([id, label], i) => {
-    const y = 92 + i * 70, on = id === 'rainbow' ? RAINBOW.on : CHEATS[id];
+    const y = 92 + i * TAB_ROW, on = id === 'rainbow' ? RAINBOW.on : id === 'tacos' ? TACOS.on : id === 'skyText' ? !!SKY.text : CHEATS[id];
     c.fillStyle = id === 'close' ? '#3a2030' : on ? '#2e7d32' : '#232a38';
-    c.beginPath(); c.roundRect ? c.roundRect(28, y, W - 56, 60, 18) : c.rect(28, y, W - 56, 60); c.fill();
-    c.fillStyle = '#ffffff'; c.font = 'bold 34px system-ui, sans-serif'; c.textAlign = 'left'; c.fillText(label, 52, y + 42);
-    if (id !== 'close') { c.textAlign = 'right'; c.fillStyle = on ? '#b9f6ca' : '#8fa3c0'; c.font = 'bold 28px system-ui, sans-serif'; c.fillText(on ? 'ON' : 'OFF', W - 52, y + 41); }
+    c.beginPath(); c.roundRect ? c.roundRect(28, y, W - 56, TAB_BTN, 16) : c.rect(28, y, W - 56, TAB_BTN); c.fill();
+    c.fillStyle = '#ffffff'; c.font = 'bold 30px system-ui, sans-serif'; c.textAlign = 'left'; c.fillText(label, 52, y + 37);
+    if (id !== 'close') { c.textAlign = 'right'; c.fillStyle = on ? '#b9f6ca' : '#8fa3c0'; c.font = 'bold 28px system-ui, sans-serif'; c.fillText(on ? 'ON' : 'OFF', W - 52, y + 36); }
   });
   TABLET.tex.needsUpdate = true;
 }
@@ -2213,14 +2311,17 @@ function toggleTablet(force) {
   TABLET.open = force ?? !TABLET.open;
   TABLET.mesh.visible = TABLET.open;
   if (TABLET.open) drawTablet();
+  if (!TABLET.open) TABLET.page = 'menu';
   hudFlash(TABLET.open ? 'Mod menu abierto' : 'Mod menu cerrado');
 }
 function pressTablet(i) {
   const id = TABLET_ITEMS[i]?.[0];
   if (!id || elapsed < TABLET.cool) return;
-  TABLET.cool = elapsed + 0.35; pcClick(); haptic(1, 0.3, 25);
+  TABLET.cool = elapsed + 0.2; pcClick(); haptic(1, 0.3, 25);
   if (id === 'close') return toggleTablet(false);
   if (id === 'rainbow') { modAction('rainbow', RAINBOW.on ? 'off' : 'on'); return; }
+  if (id === 'tacos') { modAction('tacos', TACOS.on ? 'off' : 'on'); return; }
+  if (id === 'skyText') { TABLET.page = 'kbd'; drawTablet(); return; }
   CHEATS[id] = !CHEATS[id];
   if (id === 'lowGrav' && CHEATS.lowGrav) CHEATS.highGrav = false; // son opuestas
   if (id === 'highGrav' && CHEATS.highGrav) CHEATS.lowGrav = false;
@@ -2245,11 +2346,9 @@ function updateModTablet() {
     // toca con la punta del índice derecho
     myGorilla.handRigs[1].fingers[0].tip.getWorldPosition(_tabTip);
     TABLET.mesh.worldToLocal(_tabTip);
-    if (Math.abs(_tabTip.z) < 0.02 && Math.abs(_tabTip.x) < 0.08) {
-      const v = 1 - (_tabTip.y / 0.25 + 0.5);               // 0 arriba, 1 abajo
-      const i = Math.floor((v * 800 - 92) / 70);
-      if (i >= 0 && i < TABLET_ITEMS.length && ((v * 800 - 92) % 70) < 60) pressTablet(i);
-    }
+    const touch = Math.abs(_tabTip.z) < 0.02 && Math.abs(_tabTip.x) < 0.08 && Math.abs(_tabTip.y) < 0.125;
+    if (touch && !TABLET.wasTouch) tabletTap((_tabTip.x / 0.16 + 0.5) * 512, (0.5 - _tabTip.y / 0.25) * 800); // un toque por cada vez que pones el dedo
+    TABLET.wasTouch = touch;
   } else {
     // escritorio: delante de la cámara
     _tabOff.set(0.12, 0, -0.38).applyQuaternion(camera.quaternion);
@@ -2262,9 +2361,149 @@ function desktopTabletClick() {
   _ray.setFromCamera(_center, camera);
   const hit = _ray.intersectObject(TABLET.mesh, false)[0];
   if (!hit || !hit.uv) return false;
-  const v = 1 - hit.uv.y, i = Math.floor((v * 800 - 92) / 70);
-  if (i >= 0 && i < TABLET_ITEMS.length) pressTablet(i);
+  tabletTap(hit.uv.x * 512, (1 - hit.uv.y) * 800);
   return true;
+}
+
+// ---- toque en la tablita (menú o teclado) ----
+function tabletTap(px, py) {
+  if (TABLET.page === 'kbd') {
+    const k = TABLET.keys.find(k => px >= k.x && px <= k.x + k.w && py >= k.y && py <= k.y + k.h);
+    if (k && elapsed > TABLET.cool) { TABLET.cool = elapsed + 0.12; pcClick(); haptic(1, 0.25, 20); kbdPress(k.k); }
+    return;
+  }
+  const i = Math.floor((py - 92) / TAB_ROW);
+  if (i >= 0 && i < TABLET_ITEMS.length && ((py - 92) % TAB_ROW) < TAB_BTN) pressTablet(i);
+}
+const KBD_ROWS = ['1234567890', 'QWERTYUIOP', 'ASDFGHJKLÑ', 'ZXCVBNM!?'];
+function kbdPress(k) {
+  if (k === 'SPACE') TABLET.text += ' ';
+  else if (k === 'DEL') TABLET.text = TABLET.text.slice(0, -1);
+  else if (k === 'SEND') { const t = TABLET.text.trim(); if (t) { modAction('sky', 'T:' + t); hudFlash('✏️ Texto en el cielo para todos'); } TABLET.page = 'menu'; }
+  else if (k === 'CLEAR') { modAction('sky', 'T:'); TABLET.text = ''; hudFlash('Cielo limpio'); }
+  else if (k === 'BACK') TABLET.page = 'menu';
+  else if (TABLET.text.length < CONFIG.skyTextMax) TABLET.text += k;
+  drawTablet();
+}
+function drawKeyboard() {
+  const c = TABLET.cv.getContext('2d'), W = 512, H = 800;
+  c.clearRect(0, 0, W, H);
+  c.fillStyle = 'rgba(12,10,22,0.94)'; c.beginPath(); c.roundRect ? c.roundRect(4, 4, W - 8, H - 8, 36) : c.rect(4, 4, W - 8, H - 8); c.fill();
+  c.strokeStyle = '#ffd54a'; c.lineWidth = 6; c.stroke();
+  c.fillStyle = '#ffd54a'; c.font = 'bold 34px system-ui, sans-serif'; c.textAlign = 'center'; c.fillText('✏️ TEXTO EN EL CIELO', W / 2, 52);
+  c.fillStyle = '#0b0e16'; c.fillRect(20, 76, W - 40, 70); c.strokeStyle = '#7fd8ff'; c.lineWidth = 3; c.strokeRect(20, 76, W - 40, 70);
+  c.fillStyle = '#fff'; c.font = 'bold 30px system-ui, sans-serif'; c.textAlign = 'left';
+  let shown = TABLET.text + ((elapsed % 1) < 0.5 ? '|' : ' ');
+  while (c.measureText(shown).width > W - 70) shown = shown.slice(1);
+  c.fillText(shown, 34, 122);
+  TABLET.keys = [];
+  const key = (x, y, w, h, label, k, color = '#2a3246') => {
+    c.fillStyle = color; c.beginPath(); c.roundRect ? c.roundRect(x, y, w, h, 10) : c.rect(x, y, w, h); c.fill();
+    c.fillStyle = '#fff'; c.font = `bold ${label.length > 2 ? 26 : 30}px system-ui, sans-serif`; c.textAlign = 'center'; c.fillText(label, x + w / 2, y + h / 2 + 10);
+    TABLET.keys.push({ x, y, w, h, k });
+  };
+  KBD_ROWS.forEach((row, r) => [...row].forEach((ch, i) => key(14 + i * 49 + (r === 3 ? 24 : 0), 166 + r * 70, 44, 62, ch, ch)));
+  key(14, 450, 300, 64, 'ESPACIO', 'SPACE');
+  key(324, 450, 174, 64, '⌫ BORRAR', 'DEL', '#4a2a2a');
+  key(14, 530, W - 28, 70, '✅ PONER EN EL CIELO', 'SEND', '#2e7d32');
+  key(14, 614, W - 28, 70, '🧹 QUITAR TEXTO DEL CIELO', 'CLEAR', '#5a4a1a');
+  key(14, 698, W - 28, 70, '↩ VOLVER', 'BACK', '#3a2030');
+  TABLET.tex.needsUpdate = true;
+}
+// escritorio: escribir con el teclado de la compu cuando el teclado de la tablita está abierto
+window.addEventListener('keydown', e => {
+  if (!TABLET.open || TABLET.page !== 'kbd' || document.activeElement?.tagName === 'INPUT') return;
+  e.stopImmediatePropagation(); e.preventDefault();
+  if (e.key === 'Enter') kbdPress('SEND');
+  else if (e.key === 'Backspace') kbdPress('DEL');
+  else if (e.key === 'Escape') kbdPress('BACK');
+  else if (e.key === ' ') kbdPress('SPACE');
+  else if (e.key.length === 1 && TABLET.text.length < CONFIG.skyTextMax) { TABLET.text += e.key.toUpperCase(); drawTablet(); }
+}, true);
+
+/* ---------- Texto en el cielo (lo pone un mod para todos) ---------- */
+const SKY = { text: '', by: '', cv: document.createElement('canvas'), yaw: 0 };
+SKY.cv.width = 2048; SKY.cv.height = 320;
+SKY.tex = new THREE.CanvasTexture(SKY.cv); SKY.tex.colorSpace = THREE.SRGBColorSpace;
+SKY.sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: SKY.tex, transparent: true, depthWrite: false, fog: false }));
+SKY.sprite.scale.set(26, 26 * 320 / 2048, 1); SKY.sprite.visible = false; SKY.sprite.renderOrder = 5; scene.add(SKY.sprite);
+function setSkyText(text, by) {
+  SKY.text = String(text || '').replace(/[<>]/g, '').slice(0, CONFIG.skyTextMax); SKY.by = by || '';
+  SKY.sprite.visible = !!SKY.text;
+  if (SKY.text) {
+    const c = SKY.cv.getContext('2d'); c.clearRect(0, 0, 2048, 320);
+    let size = 220; c.font = `900 ${size}px system-ui, sans-serif`;
+    while (c.measureText(SKY.text).width > 1950 && size > 60) { size -= 10; c.font = `900 ${size}px system-ui, sans-serif`; }
+    c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.lineWidth = Math.max(8, size / 10); c.strokeStyle = 'rgba(20,10,40,0.85)'; c.strokeText(SKY.text, 1024, 140);
+    const g = c.createLinearGradient(0, 40, 0, 240); g.addColorStop(0, '#fff6b0'); g.addColorStop(0.5, '#ffd54a'); g.addColorStop(1, '#ff8a00');
+    c.fillStyle = g; c.shadowColor = '#ffb300'; c.shadowBlur = 40; c.fillText(SKY.text, 1024, 140);
+    c.shadowBlur = 0; c.font = 'bold 56px system-ui, sans-serif'; c.fillStyle = '#ffffff'; c.fillText(`— ${SKY.by}`, 1024, 285);
+    SKY.tex.needsUpdate = true;
+    hudFlash(`✏️ ${SKY.by}: ${SKY.text}`);
+  }
+  if (TABLET.open) drawTablet();
+}
+const _skyF = new THREE.Vector3();
+function updateSkyText(dt) {
+  if (!SKY.text) return;
+  // siempre frente a ti, arriba en el cielo (gira despacio cuando volteas)
+  _skyF.set(0, 0, -1).applyQuaternion(camera.quaternion);
+  const target = Math.atan2(_skyF.x, -_skyF.z);
+  let d = target - SKY.yaw; d = Math.atan2(Math.sin(d), Math.cos(d));
+  SKY.yaw += d * (1 - Math.exp(-dt * 1.5));
+  SKY.sprite.position.set(rig.position.x + Math.sin(SKY.yaw) * 22, rig.position.y + 11, rig.position.z - Math.cos(SKY.yaw) * 22);
+  SKY.sprite.material.opacity = 0.85 + 0.15 * Math.sin(elapsed * 3);
+}
+
+/* ---------- Lluvia de tacos (la prende un mod para todos) ---------- */
+const TACOS = { on: false, n: 70, items: [] };
+{
+  // taco: tortilla doblada (media esfera aplanada) + carne + lechuga + jitomate
+  const shellG = new THREE.SphereGeometry(0.14, 14, 8, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2).scale(1, 1, 0.38);
+  const meatG = new THREE.SphereGeometry(0.12, 10, 6).scale(1, 0.28, 0.32).translate(0, -0.01, 0);
+  const lettG = new THREE.IcosahedronGeometry(0.05, 0).scale(1.8, 0.6, 0.7).translate(-0.04, 0.025, 0);
+  const tomG = new THREE.IcosahedronGeometry(0.03, 0).translate(0.06, 0.025, 0);
+  TACOS.parts = [
+    new THREE.InstancedMesh(shellG, new THREE.MeshStandardMaterial({ color: 0xf3c75b, roughness: 0.8, side: THREE.DoubleSide }), TACOS.n),
+    new THREE.InstancedMesh(meatG, new THREE.MeshStandardMaterial({ color: 0x7a3b1c, roughness: 0.9 }), TACOS.n),
+    new THREE.InstancedMesh(lettG, new THREE.MeshStandardMaterial({ color: 0x5cc23a, roughness: 0.9, flatShading: true }), TACOS.n),
+    new THREE.InstancedMesh(tomG, new THREE.MeshStandardMaterial({ color: 0xe53935, roughness: 0.7, flatShading: true }), TACOS.n),
+  ];
+  TACOS.parts.forEach(p => { p.visible = false; p.frustumCulled = false; scene.add(p); });
+  for (let i = 0; i < TACOS.n; i++) TACOS.items.push({ p: new THREE.Vector3(), q: new THREE.Quaternion(), spin: new THREE.Vector3(), v: 0, landed: 0 });
+}
+const _tm = new THREE.Matrix4(), _tq = new THREE.Quaternion(), _te = new THREE.Euler(), _ts = new THREE.Vector3(1, 1, 1);
+function respawnTaco(t, first) {
+  const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * 7;
+  t.p.set(rig.position.x + Math.cos(a) * r, rig.position.y + 4 + Math.random() * (first ? 8 : 3), rig.position.z + Math.sin(a) * r);
+  t.q.setFromEuler(_te.set(Math.random() * 6, Math.random() * 6, Math.random() * 6));
+  t.spin.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(6);
+  t.v = -0.5 - Math.random(); t.landed = 0;
+}
+function setTacos(on) {
+  TACOS.on = on;
+  TACOS.parts.forEach(p => { p.visible = on; });
+  if (on) TACOS.items.forEach(t => respawnTaco(t, true));
+  hudFlash(on ? '🌮 ¡LLUVIA DE TACOS!' : 'Se acabaron los tacos');
+  if (TABLET.open) drawTablet();
+}
+const _tacoN = new THREE.Vector3();
+function updateTacos(dt) {
+  if (!TACOS.on) return;
+  TACOS.items.forEach((t, i) => {
+    if (t.landed) { t.landed += dt; if (t.landed > 2.5) respawnTaco(t); }
+    else {
+      t.v = Math.max(t.v - 6 * dt, -5);
+      t.p.y += t.v * dt;
+      _tq.setFromEuler(_te.set(t.spin.x * dt, t.spin.y * dt, t.spin.z * dt)); t.q.multiply(_tq);
+      if (sphereContact(t.p, 0.06, _tacoN) > 0) { t.landed = 0.001; t.q.setFromEuler(_te.set(0, Math.random() * 6, 0)); } // cayó al suelo
+      if (t.p.y < rig.position.y - 10) respawnTaco(t);
+    }
+    _tm.compose(t.p, t.q, _ts);
+    for (const part of TACOS.parts) part.setMatrixAt(i, _tm);
+  });
+  for (const part of TACOS.parts) part.instanceMatrix.needsUpdate = true;
 }
 // Volar: gatillo derecho = volar hacia donde apunta tu mano derecha (escritorio: Espacio sube, WASD)
 const _flyDir = new THREE.Vector3();
@@ -2974,10 +3213,10 @@ function canvasTex(w, h, draw, rx = 1, ry = 1) {
   t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rx, ry); t.anisotropy = 4;
   return t;
 }
-function teleport(x, z) {
-  rig.position.set(x, 0, z); loco.vel.set(0, 0, 0);
+function teleport(x, z, y = 0, dummyDx = 0) {
+  rig.position.set(x, y, z); loco.vel.set(0, 0, 0);
   loco.touching[0] = loco.touching[1] = false; loco.prevDepth[0] = loco.prevDepth[1] = 1;
-  DUMMY_POS[0] = x; DUMMY_POS[2] = z - 1.4; // el muñeco te acompaña
+  DUMMY_POS[0] = x + dummyDx; DUMMY_POS[1] = y; DUMMY_POS[2] = z - (dummyDx ? 0.9 : 1.4); // el muñeco te acompaña
 }
 
 // ---------- Mapas infinitos ----------
@@ -3152,7 +3391,7 @@ function setMap(name) {
 }
 function goToMap(name) { // cambia de mapa y te pone en su punto de aparición
   setMap(name);
-  if (name === 'park') teleport(0, 2.5);
+  if (name === 'park') teleport(SPAWN[0], SPAWN[2], SPAWN[1], 1.0); // en la casita del árbol
   else if (name === 'lobby') teleport((Math.random() - 0.5) * 2, 1.5);
   else { const a = Math.random() * Math.PI * 2; teleport(Math.cos(a) * 0.9 + 1, Math.sin(a) * 0.9 + 1); updateInfinite(true); }
 }
@@ -3327,8 +3566,8 @@ document.getElementById('btnTag').addEventListener('click', () => { ensureAudio(
    - SALA:  escribe un código y ENTRAR (te une; si no existe, la crea). SALIR = salir.
    - COLOR: toca R, G o B y luego un número 0-9 para cambiar tu pelaje.
    ========================================================================== */
-const PC_POS = new THREE.Vector3(1.7, 0, 2.5); // a tu derecha al aparecer
-const PC_ROT = -Math.PI / 2;                    // mira hacia donde apareces
+const PC_POS = new THREE.Vector3(HOUSE.x, HOUSE.H, HOUSE.z - HOUSE.S / 2 + 0.45); // dentro de la casita, en la pared del fondo
+const PC_ROT = 0;                                 // mira hacia la puerta (donde apareces)
 const PC = { group: new THREE.Group(), keys: [], mode: 'SALA', code: '', comp: 0, rgb: [0, 0, 0], dirty: true, nextDraw: 0, rgbMats: [] };
 {
   const c = new THREE.Color(myColor), o = {};
@@ -3623,6 +3862,9 @@ function loop() {
   updateModTools();
   updateModTablet();
   updateOwner(dt);
+  updateSkyText(dt);
+  updateTacos(dt);
+  if (TABLET.open && TABLET.page === 'kbd' && elapsed > (TABLET.blink || 0)) { TABLET.blink = elapsed + 0.5; drawTablet(); }
   updateNullMode(dt);
   updatePhotoCam(dt);
   updateRainbow();
