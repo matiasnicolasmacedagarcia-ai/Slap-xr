@@ -100,7 +100,7 @@
 <body>
 
 <div id="ui">
-  <h1>SLAP TAG <span>XR</span> <small style="font-size:11px;color:#8a93a3">v46</small></h1>
+  <h1>SLAP TAG <span>XR</span> <small style="font-size:11px;color:#8a93a3">v47</small></h1>
   <input id="nameInput" placeholder="Tu nombre" maxlength="16" autocomplete="off" style="text-transform:none">
   <input id="roomInput" placeholder="Código de sala (ej. mono42)" maxlength="20" autocomplete="off">
   <div class="row">
@@ -333,7 +333,7 @@ setupXRButton();
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x9cc9ef);
 scene.fog = new THREE.Fog(0x9cc9ef, 25, 70);
-scene.add(new THREE.HemisphereLight(0xffffff, 0x3d5a2a, 1.4));
+const hemi = new THREE.HemisphereLight(0xffffff, 0x3d5a2a, 1.4); scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xffffff, 1.6);
 sun.position.set(5, 10, 3);
 scene.add(sun);
@@ -1689,7 +1689,7 @@ function drawHUD() {
   if (elapsed < hudNext) return;
   hudNext = elapsed + 0.15;
   const players = 1 + [...remotes.keys()].filter(k => k !== 'dummy').length;
-  const l0 = `v46 · ${roleIcon(myRole())}${ID.name} · 🪙${coinText()} · `;
+  const l0 = `v47 · ${roleIcon(myRole())}${ID.name} · 🪙${coinText()} · `;
   const l1 = l0 + (roomCode ? `Sala: ${roomCode}  ·  Jugadores: ${players}` : 'Sin sala (modo solo)');
   let l2 = `Vel: ${loco.vel.length().toFixed(1)} m/s  ${loco.touching[0] || loco.touching[1] ? '· agarrado' : ''}`;
   if (GAME.active) {
@@ -1887,7 +1887,7 @@ ui.create.addEventListener('click', createRoom);
 /* ---------- Auto-actualización ----------
    GitHub Pages y el navegador del Quest guardan versiones viejas de la página.
    Al abrir (y cada minuto fuera de VR) revisamos si hay una versión más nueva y recargamos. */
-const MY_VERSION = 46;
+const MY_VERSION = 47;
 async function checkUpdate() {
   if (renderer.xr.isPresenting) return;
   try {
@@ -2281,6 +2281,161 @@ function updateRainbow() {
   mats.forEach((m, i) => m.color.setHSL((t + i * 0.13) % 1, 0.85, 0.6));
   scene.background.setHSL((t + 0.5) % 1, 0.7, 0.75); scene.fog.color.copy(scene.background);
 }
+
+/* ============================================================================
+   SALA "NULL" (troll): si el código de sala es null, el mapa se vuelve de
+   fuego, rojo y 666, y de la nada aparece un fantasma que te mira y desaparece.
+   Todos en la sala lo ven más o menos al mismo tiempo (usa el reloj).
+   ========================================================================== */
+const NULLM = { on: false, saved: null, shownSlot: -1, ghostUntil: 0, ghostStart: 0, rush: false };
+NULLM.group = new THREE.Group(); NULLM.group.visible = false; scene.add(NULLM.group);
+NULLM.light = new THREE.PointLight(0xff3a00, 0, 14); NULLM.group.add(NULLM.light);
+{ // brasas que suben
+  const N = 260, pos = new Float32Array(N * 3);
+  for (let i = 0; i < N; i++) { pos[i * 3] = (Math.random() - 0.5) * 16; pos[i * 3 + 1] = Math.random() * 6; pos[i * 3 + 2] = (Math.random() - 0.5) * 16; }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  NULLM.embers = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xff6a10, size: 0.06, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false }));
+  NULLM.group.add(NULLM.embers);
+}
+NULLM.flames = []; // llamas alrededor
+{
+  const fm = new THREE.MeshBasicMaterial({ color: 0xff4a00, transparent: true, opacity: 0.75, blending: THREE.AdditiveBlending, depthWrite: false });
+  const fm2 = new THREE.MeshBasicMaterial({ color: 0xffc040, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false });
+  for (let i = 0; i < 14; i++) {
+    const f = new THREE.Group();
+    const outer = new THREE.Mesh(new THREE.ConeGeometry(0.35, 1.4, 10, 1, true).translate(0, 0.7, 0), fm);
+    const inner = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.8, 8, 1, true).translate(0, 0.4, 0), fm2);
+    f.add(outer, inner);
+    const a = (i / 14) * Math.PI * 2, r = 6 + (i % 3) * 1.8;
+    f.userData = { a, r, ph: Math.random() * 10 };
+    NULLM.group.add(f); NULLM.flames.push(f);
+  }
+}
+NULLM.signs = []; // "666" flotando
+{
+  const cv = document.createElement('canvas'); cv.width = 256; cv.height = 128;
+  const c = cv.getContext('2d');
+  c.font = 'bold 110px Georgia, serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+  c.shadowColor = '#ff0000'; c.shadowBlur = 24; c.fillStyle = '#ff1a1a'; c.fillText('666', 128, 68);
+  const tex = new THREE.CanvasTexture(cv);
+  for (let i = 0; i < 6; i++) {
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, fog: false }));
+    sp.scale.set(2.4, 1.2, 1);
+    sp.userData = { a: (i / 6) * Math.PI * 2 + 0.3, ph: Math.random() * 10 };
+    NULLM.group.add(sp); NULLM.signs.push(sp);
+  }
+}
+// el fantasma (diseño propio: sombra alta, flaca, con ojos rojos)
+NULLM.ghost = new THREE.Group();
+{
+  const dark = new THREE.MeshBasicMaterial({ color: 0x050002, transparent: true, opacity: 0.88, fog: false });
+  NULLM.ghostMat = dark;
+  const robe = new THREE.Mesh(new THREE.ConeGeometry(0.28, 1.25, 14, 1, true).translate(0, 0.62, 0), dark);
+  const chest = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 10).scale(1, 1.3, 0.8), dark); chest.position.y = 1.12;
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.14, 14, 12).scale(0.9, 1.15, 0.95), dark); head.position.y = 1.48;
+  const eyeM = new THREE.MeshBasicMaterial({ color: 0xff1010, fog: false });
+  const e1 = new THREE.Mesh(new THREE.SphereGeometry(0.022, 8, 6), eyeM), e2 = e1.clone();
+  e1.position.set(-0.05, 1.5, -0.12); e2.position.set(0.05, 1.5, -0.12);
+  const armG = new THREE.CylinderGeometry(0.018, 0.012, 0.85, 6).translate(0, -0.425, 0);
+  const a1 = new THREE.Mesh(armG, dark), a2 = new THREE.Mesh(armG, dark);
+  a1.position.set(-0.17, 1.2, 0); a2.position.set(0.17, 1.2, 0); a1.rotation.z = -0.12; a2.rotation.z = 0.12;
+  NULLM.ghostArms = [a1, a2];
+  const glow = new THREE.PointLight(0xff0000, 0.8, 2.5); glow.position.set(0, 1.5, -0.3);
+  NULLM.ghost.add(robe, chest, head, e1, e2, a1, a2, glow);
+  NULLM.ghost.visible = false; scene.add(NULLM.ghost);
+}
+function nullRand(seed) { let x = Math.sin(seed * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); }
+function ghostSound(rush) {
+  if (!CONFIG.sound || !actx) return;
+  const t = actx.currentTime, dur = rush ? 1.2 : 2.6;
+  const o = actx.createOscillator(), o2 = actx.createOscillator(), g = actx.createGain();
+  o.type = 'sawtooth'; o.frequency.setValueAtTime(rush ? 120 : 48, t); o.frequency.linearRampToValueAtTime(rush ? 30 : 40, t + dur);
+  o2.type = 'sine'; o2.frequency.setValueAtTime(rush ? 900 : 333, t); o2.frequency.linearRampToValueAtTime(rush ? 200 : 300, t + dur);
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(rush ? 0.5 : 0.25, t + 0.15); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g); o2.connect(g); g.connect(actx.destination);
+  o.start(t); o2.start(t); o.stop(t + dur); o2.stop(t + dur);
+}
+function nullMats() {
+  return [floor.material, ...parkObjects.filter(o => o.isMesh && o !== floor).map(o => o.material), INF.walls.material, INF.floor.material, INF.ceil.material, LOBBY.group.children[0]?.material].filter(m => m && m.color);
+}
+function setNullMode(on) {
+  NULLM.on = on; NULLM.group.visible = on;
+  if (on) {
+    NULLM.saved = nullMats().map(m => [m, m.color.getHex()]);
+    NULLM.saved.forEach(([m, hex]) => { const c = new THREE.Color(hex); m.color.setRGB(0.55 + c.r * 0.45, c.g * 0.18, c.b * 0.12); });
+    NULLM.hemi = [hemi.color.getHex(), hemi.groundColor.getHex(), hemi.intensity];
+    hemi.color.setHex(0xff5030); hemi.groundColor.setHex(0x300000); hemi.intensity = 1.1;
+    hudFlash('🔥 6 6 6 🔥');
+  } else {
+    if (NULLM.saved) NULLM.saved.forEach(([m, hex]) => m.color.setHex(hex)); NULLM.saved = null;
+    if (NULLM.hemi) { hemi.color.setHex(NULLM.hemi[0]); hemi.groundColor.setHex(NULLM.hemi[1]); hemi.intensity = NULLM.hemi[2]; }
+    NULLM.ghost.visible = false;
+    setMap(currentMap);
+  }
+}
+const _ng = new THREE.Vector3(), _nf = new THREE.Vector3();
+function updateNullMode(dt) {
+  const want = roomCode === 'null' || FORCE_NULL;
+  if (want !== NULLM.on) setNullMode(want);
+  if (!NULLM.on) return;
+  const head = _ng.copy(rig.position).add(headL);
+  const fl = 0.75 + Math.sin(elapsed * 17) * 0.12 + Math.sin(elapsed * 7.3) * 0.13;
+  // cielo rojo que palpita
+  if (!RAINBOW.on) {
+    scene.background.setRGB(0.22 + 0.06 * Math.sin(elapsed * 1.3), 0.015, 0.0);
+    scene.fog.color.copy(scene.background); scene.fog.near = 3; scene.fog.far = 26;
+  }
+  NULLM.light.position.set(rig.position.x, rig.position.y + 1.2, rig.position.z); NULLM.light.intensity = 2.2 * fl;
+  // brasas
+  const p = NULLM.embers.geometry.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    let y = p.getY(i) + dt * (0.6 + (i % 5) * 0.15);
+    if (y > 6) y = 0;
+    p.setY(i, y); p.setX(i, p.getX(i) + Math.sin(elapsed * 2 + i) * dt * 0.15);
+  }
+  p.needsUpdate = true;
+  NULLM.embers.position.set(rig.position.x, rig.position.y - 0.3, rig.position.z);
+  for (const f of NULLM.flames) {
+    const u = f.userData;
+    f.position.set(rig.position.x + Math.cos(u.a) * u.r, rig.position.y - 0.05, rig.position.z + Math.sin(u.a) * u.r);
+    const k = 0.8 + Math.sin(elapsed * 11 + u.ph) * 0.15 + Math.sin(elapsed * 23 + u.ph * 2) * 0.08;
+    f.scale.set(1, k, 1); f.rotation.y = elapsed * 2 + u.ph;
+  }
+  for (const sp of NULLM.signs) {
+    const u = sp.userData, a = u.a + elapsed * 0.05;
+    sp.position.set(rig.position.x + Math.cos(a) * 11, rig.position.y + 3.2 + Math.sin(elapsed + u.ph) * 0.3, rig.position.z + Math.sin(a) * 11);
+    sp.material.opacity = Math.random() < 0.03 ? 0.15 : 0.6 + 0.4 * Math.sin(elapsed * 3 + u.ph);
+  }
+  // el fantasma: cada ~18 s hay un "turno"; en algunos aparece
+  const now = Date.now() / 1000, slot = Math.floor(now / 18), off = nullRand(slot) * 12;
+  if (slot !== NULLM.shownSlot && now - slot * 18 >= off && nullRand(slot + 0.5) < 0.7) {
+    NULLM.shownSlot = slot;
+    NULLM.rush = nullRand(slot + 0.25) < 0.35; // a veces corre hacia ti (susto)
+    _nf.set(0, 0, -1).applyQuaternion(camera.quaternion); _nf.y = 0; if (_nf.lengthSq() < 1e-4) _nf.set(0, 0, -1); _nf.normalize();
+    const ang = (nullRand(slot + 0.75) - 0.5) * (NULLM.rush ? 1.0 : 2.4); _nf.applyAxisAngle(new THREE.Vector3(0, 1, 0), ang);
+    const d = NULLM.rush ? 7 : 3.5 + nullRand(slot + 0.9) * 3;
+    NULLM.ghost.position.set(rig.position.x + _nf.x * d, rig.position.y, rig.position.z + _nf.z * d);
+    NULLM.ghostStart = elapsed; NULLM.ghostUntil = elapsed + (NULLM.rush ? 1.6 : 3 + nullRand(slot + 0.1) * 2);
+    NULLM.ghost.visible = true;
+    ghostSound(NULLM.rush);
+  }
+  if (NULLM.ghost.visible) {
+    const g = NULLM.ghost, t = elapsed - NULLM.ghostStart;
+    g.lookAt(head.x, g.position.y, head.z); g.rotateY(Math.PI); // los ojos van en -z: que mire hacia ti
+    if (NULLM.rush) {
+      _nf.set(head.x - g.position.x, 0, head.z - g.position.z);
+      const dist = _nf.length();
+      if (dist > 0.6) g.position.addScaledVector(_nf.normalize(), Math.min(dist - 0.6, dt * 9));
+      else { haptic(0, 1, 120); haptic(1, 1, 120); }
+    }
+    g.position.y = rig.position.y + Math.sin(elapsed * 2) * 0.05;
+    NULLM.ghostArms[0].rotation.x = Math.sin(elapsed * 3) * 0.2; NULLM.ghostArms[1].rotation.x = -Math.sin(elapsed * 3) * 0.2;
+    NULLM.ghostMat.opacity = (Math.random() < 0.08 ? 0.3 : 0.88) * Math.min(1, t * 3);
+    if (elapsed > NULLM.ghostUntil) g.visible = false;
+  }
+}
+let FORCE_NULL = false; // pruebas: añade #null al link para verlo sin sala
+try { if (location.hash === '#null') FORCE_NULL = true; } catch (_) {}
 
 /* ============================================================================
    LIVE CAM (cámara en vivo)
@@ -3211,6 +3366,7 @@ function loop() {
   updateMonsterMode();
   updateModTools();
   updateModTablet();
+  updateNullMode(dt);
   updatePhotoCam(dt);
   updateRainbow();
   if (elapsed > modPanelNext) { modPanelNext = elapsed + 1; renderModPanel(); }
