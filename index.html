@@ -191,6 +191,7 @@ const CONFIG = {
 
   // ---------- Varios ----------
   sound: true,                  // sonido sintetizado de "slap"
+  dummyAtStart: true,           // el muñeco de prueba aparece solo al cargar
 };
 
 /* ============================================================================
@@ -865,15 +866,16 @@ function getOrCreateRemote(id, color) {
 function removeRemote(id) { const p = remotes.get(id); if (p) { p.dispose(); remotes.delete(id); } }
 
 // Muñeco de prueba local (para probar golpes sin otro jugador)
+const DUMMY_POS = [0, 0, 1.1]; // 1.4 m frente a donde apareces
 function updateDummy() {
   const d = remotes.get('dummy');
   if (!d) return;
   const t = elapsed;
   d.setState({
-    h: [0, DESKTOP_HEAD + Math.sin(t * 2) * 0.04, 0],
+    h: [DUMMY_POS[0], DESKTOP_HEAD + Math.sin(t * 2) * 0.04, DUMMY_POS[2]],
     q: new THREE.Quaternion().setFromEuler(new THREE.Euler(0, Math.PI + Math.sin(t * 0.7) * 0.4, 0)).toArray(),
-    l: [-0.32, 0.15 + Math.abs(Math.sin(t * 3)) * 0.25, -0.15 + Math.cos(t * 3) * 0.12],
-    r: [0.32, 0.15 + Math.abs(Math.cos(t * 3)) * 0.25, -0.15 + Math.sin(t * 3) * 0.12],
+    l: [DUMMY_POS[0] - 0.32, 0.15 + Math.abs(Math.sin(t * 3)) * 0.25, DUMMY_POS[2] + 0.15 + Math.cos(t * 3) * 0.12],
+    r: [DUMMY_POS[0] + 0.32, 0.15 + Math.abs(Math.cos(t * 3)) * 0.25, DUMMY_POS[2] + 0.15 + Math.sin(t * 3) * 0.12],
     c: 0xffb300,
   });
 }
@@ -1461,11 +1463,12 @@ function sendState(dt) {
 ui.create.addEventListener('click', createRoom);
 ui.join.addEventListener('click', joinRoom);
 ui.input.addEventListener('keydown', e => { if (e.key === 'Enter') joinRoom(); });
-ui.dummy.addEventListener('click', () => {
-  ensureAudio();
-  if (remotes.has('dummy')) { removeRemote('dummy'); ui.dummy.textContent = 'Añadir muñeco de prueba'; }
+function toggleDummy(on) {
+  if (!on) { removeRemote('dummy'); ui.dummy.textContent = 'Añadir muñeco de prueba'; }
   else { getOrCreateRemote('dummy', 0xffb300); updateDummy(); ui.dummy.textContent = 'Quitar muñeco de prueba'; }
-});
+}
+ui.dummy.addEventListener('click', () => { ensureAudio(); toggleDummy(!remotes.has('dummy')); });
+if (CONFIG.dummyAtStart) toggleDummy(true); // aparece solo: el panel HTML no se ve dentro del VR
 
 /* ============================================================================
    BUCLE PRINCIPAL
