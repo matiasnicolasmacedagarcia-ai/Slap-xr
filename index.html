@@ -51,6 +51,9 @@
   #skinGrid button { font-size: 11.5px; padding: 6px 2px; background: #2a303b; font-weight: 600; line-height: 1.2; }
   #skinGrid button.on { background: #2e7d32; }
   #skinGrid button.lock { background: #3a2f45; color: #c9b6e4; }
+  #modList .p { display: flex; align-items: center; gap: 4px; margin: 4px 0; }
+  #modList .p span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #modList button { flex: none; padding: 5px 7px; font-size: 11.5px; }
   #ui details li { margin: 3px 0; }
   #ui summary { cursor: pointer; color: #ccd; }
   #xrBox { position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%); z-index: 11; text-align: center; width: min(92vw, 440px); }
@@ -97,7 +100,8 @@
 <body>
 
 <div id="ui">
-  <h1>SLAP TAG <span>XR</span> <small style="font-size:11px;color:#8a93a3">v40</small></h1>
+  <h1>SLAP TAG <span>XR</span> <small style="font-size:11px;color:#8a93a3">v41</small></h1>
+  <input id="nameInput" placeholder="Tu nombre" maxlength="16" autocomplete="off" style="text-transform:none">
   <input id="roomInput" placeholder="Código de sala (ej. mono42)" maxlength="20" autocomplete="off">
   <div class="row">
     <button id="btnCreate">Crear sala</button>
@@ -108,6 +112,15 @@
     <button id="btnMonster" style="background:#5c1010">Modo monstruo</button>
     <button id="btnTag" style="background:#8a4a00">Modo atrapadas</button>
   </div>
+  <div id="modPanel" style="display:none;margin-top:10px;border-top:1px solid #333a46;padding-top:8px">
+    <div id="modTitle" style="font-weight:700;color:#ffd54a"></div>
+    <div id="modList" style="font-size:12.5px"></div>
+    <button id="btnUnbanAll" class="ghost" style="margin-top:6px">Desbanear a todos</button>
+  </div>
+  <details style="margin-top:8px"><summary>Clave de creador</summary>
+    <input id="creatorInput" placeholder="Pega aquí tu clave de creador" autocomplete="off" style="text-transform:none;margin-top:6px">
+    <button id="btnCreator" class="ghost">Guardar clave</button>
+  </details>
   <div id="shop">
     <div id="coins">🪙 0 monedas</div>
     <div id="skinGrid"></div>
@@ -119,6 +132,8 @@
     <ul>
       <li><b>VR:</b> empuja el suelo/cajas con las manos para moverte y saltar. Golpea a otros con la mano rápida. Dedos: gatillo = índice, grip = los otros dedos, tocar A/B/X/Y = pulgar.</li>
       <li><b>Altura:</b> joystick DERECHO abajo = más bajo, arriba = más alto. Los brazos se ajustan solos para que siempre alcances el suelo. Se guarda.</li>
+      <li><b>Nombre:</b> escríbelo en el panel o en la computadora (MODOS → 3). Se ve sobre tu cabeza.</li>
+      <li><b>Mods:</b> el creador (👑) da o quita mod. Creador y mods (🛡️) cambian de martillo con el botón Y (o tecla H): rojo = banear, azul = expulsar, dorado = dar/quitar mod (solo creador). Golpea al jugador con el martillo.</li>
       <li><b>Skins y monedas:</b> cada día recibes monedas. Compra skins de animales en el panel o en la computadora (SKINS). El pase de juego desbloquea skins exclusivas. Hay una moneda escondida en cada mapa.</li>
       <li><b>Tamaño:</b> joystick DERECHO abajo = chico, arriba = grande. Los demás te ven de ese tamaño.</li>
       <li><b>Modo atrapadas:</b> uno la trae y se la pasa tocando a otro. Pierde quien la tenga al final.</li>
@@ -165,6 +180,7 @@ const CONFIG = {
   dailyCoins: 100,              // monedas que te dan cada día al entrar
   tokenCoins: 50,               // monedas por encontrar la moneda escondida de un mapa (1 vez al día por mapa)
   passPrice: 400,               // precio del pase de juego (desbloquea las skins del pase)
+  hammerSwing: 1.5,             // m/s: velocidad mínima del martillazo para que cuente
   caughtBecomeMonster: true,    // modo monstruo: los atrapados se vuelven monstruos
   monsterPushBoost: 1.15,       // el monstruo se impulsa un poco más fuerte
   maxCrouch: 0.35,              // m: cuánto puede agacharse el modelo cuando bajas las manos bajo el suelo
@@ -1104,6 +1120,8 @@ class RemotePlayer {
     this.group = new THREE.Group();
     this.g = buildGorilla(color);
     this.group.add(this.g.root, ...this.g.arms, ...this.g.hands);
+    this.tag = makeNameTag(); this.group.add(this.tag); // nombre sobre la cabeza
+    this.name = id === 'dummy' ? 'Muñeco' : ''; this.fp = ''; this.tool = '';
     scene.add(this.group);
     const mk = () => ({ head: new THREE.Vector3(0, 1.6, 0), quat: new THREE.Quaternion(), hands: [new THREE.Vector3(), new THREE.Vector3()],
       hq: [new THREE.Quaternion(), new THREE.Quaternion()], f: [0.4, 0.6, 0.5, 0.4, 0.6, 0.5] });
@@ -1137,6 +1155,20 @@ class RemotePlayer {
     this.setColor(m.c);
     if (typeof m.sk === 'string' && m.sk !== this.g.skin && SKINS.some(s => s.id === m.sk)) this.setSkin(m.sk);
     if (Number.isFinite(m.sz)) this.g.size = clamp(m.sz, 0.4, 3.2);
+    if (typeof m.n === 'string') this.name = m.n.replace(/[<>]/g, '').slice(0, 16);
+    this.tool = ['ban', 'kick', 'mod'].includes(m.tl) ? m.tl : '';
+    if (m.pk && typeof m.pk.x === 'string' && typeof m.pk.y === 'string' && !this.fp && !this.fpPending) {
+      this.fpPending = true;
+      fpOf(m.pk).then(fp => {
+        this.fp = fp; this.pk = m.pk;
+        if (MOD.bans.includes(fp)) { removeFp(fp); return; } // estaba baneado
+        renderModPanel();
+      });
+    }
+    if (typeof m.mc === 'string' && m.mc && this.fp && !MOD.certs[this.fp] && !MOD.revoked.includes(this.fp)) {
+      const fp = this.fp;
+      verifyText(CREATOR_PUB, 'mod|' + fp, m.mc).then(ok => { if (ok) { MOD.certs[fp] = m.mc; saveMod(); renderModPanel(); } });
+    }
     this.lastSeen = elapsed;
     if (!this.hasState) { // primer estado: sin interpolar
       this.hasState = true;
@@ -1157,6 +1189,9 @@ class RemotePlayer {
     this.cur.hq[1].slerp(this.target.hq[1], a);
     for (let j = 0; j < 6; j++) this.cur.f[j] += (this.target.f[j] - this.cur.f[j]) * a;
     poseGorilla(this.g, this.cur.head, this.cur.quat, this.cur.hands, this.hasHq ? this.cur.hq : null, this.cur.f);
+    this.tag.position.set(this.cur.head.x, this.cur.head.y + 0.2 * (this.g.size || 1), this.cur.head.z);
+    drawNameTag(this.tag, this.name || '…', roleOf(this.fp));
+    setHandHammer(this.g, this.tool);
     if (this.brokenUntil && elapsed > this.brokenUntil) {
       this.brokenUntil = 0;
       this.group.visible = this.hasState;
@@ -1628,7 +1663,7 @@ function drawHUD() {
   if (elapsed < hudNext) return;
   hudNext = elapsed + 0.15;
   const players = 1 + [...remotes.keys()].filter(k => k !== 'dummy').length;
-  const l0 = `v40 · 🪙${ECO.coins} · `;
+  const l0 = `v41 · ${roleIcon(myRole())}${ID.name} · 🪙${ECO.coins} · `;
   const l1 = l0 + (roomCode ? `Sala: ${roomCode}  ·  Jugadores: ${players}` : 'Sin sala (modo solo)');
   let l2 = `Vel: ${loco.vel.length().toFixed(1)} m/s  ${loco.touching[0] || loco.touching[1] ? '· agarrado' : ''}`;
   if (GAME.active) {
@@ -1783,6 +1818,12 @@ function onNetMessage(m, from) {
     case 'tag':
       if (typeof m.to === 'string' && typeof m.from === 'string') applyTag(m.to, m.from, false);
       break;
+    case 'grant': case 'revoke': case 'modact':
+      handleModMsg(m); // se verifica la firma antes de hacer caso
+      break;
+    case 'banned':
+      if (!isHost) beRemoved(m.act);
+      break;
     case 'parkReq':
       if (isHost) { goToMap('park'); netSend({ t: 'map', map: 'park' }); }
       break;
@@ -1810,6 +1851,8 @@ function sendState(dt) {
     hq: [...handQuat[0].toArray(), ...handQuat[1].toArray()].map(v => Math.round(v * 1000) / 1000),
     f: fingerCurl.map(v => Math.round(clamp(v, 0, 1) * 9)),
     sk: ECO.skin, sz: Math.round((myGorilla?.size || 1) * 100) / 100, // skin y tamaño
+    n: ID.name, tl: MOD.tool,
+    ...(ID.ready && elapsed > (sendState.idNext || 0) ? (sendState.idNext = elapsed + 2, { pk: ID.pub, mc: MOD.certs[ID.fp] || '' }) : {}),
   });
 }
 
@@ -1818,7 +1861,7 @@ ui.create.addEventListener('click', createRoom);
 /* ---------- Auto-actualización ----------
    GitHub Pages y el navegador del Quest guardan versiones viejas de la página.
    Al abrir (y cada minuto fuera de VR) revisamos si hay una versión más nueva y recargamos. */
-const MY_VERSION = 40;
+const MY_VERSION = 41;
 async function checkUpdate() {
   if (renderer.xr.isPresenting) return;
   try {
@@ -1838,6 +1881,261 @@ function toggleDummy(on) {
 }
 ui.dummy.addEventListener('click', () => { ensureAudio(); toggleDummy(!remotes.has('dummy')); });
 if (CONFIG.dummyAtStart) toggleDummy(true); // aparece solo: el panel HTML no se ve dentro del VR
+
+/* ============================================================================
+   JUGADORES Y MODERACIÓN
+   - Cada jugador tiene un NOMBRE (se ve sobre su cabeza) y una identidad propia:
+     una llave criptográfica guardada en su navegador.
+   - El CREADOR es quien tiene la clave de creador. Sus órdenes van FIRMADAS y
+     todos las comprueban con la llave pública de abajo: nadie puede hacerse
+     pasar por el creador aunque lea este código.
+   - El creador da o quita MOD (martillo dorado). Mods y creador tienen martillos:
+     rojo = BANEAR, azul = EXPULSAR. Botón Y (mando izquierdo) o tecla H cambia de martillo.
+   - Nadie puede banear ni expulsar al creador.
+   ========================================================================== */
+const CREATOR_PUB = { x: 'c-FxLqBFo0UCRJZMKVYNqz6lnj2Q8g0dRSWeapzG6mA', y: 'QczSL7oXXGZuIdGwtKsv0hPzBNQoQpFSNVAZYXSa5UI' };
+const ID = { ready: false, fp: '', pub: null, priv: null, name: '' };
+const MOD = { certs: {}, revoked: [], bans: [], tool: '', toolCool: 0, yWas: false };
+try { Object.assign(MOD, JSON.parse(localStorage.getItem('slaptag-mod') || '{}')); } catch (_) {}
+MOD.tool = '';
+const saveMod = () => { try { localStorage.setItem('slaptag-mod', JSON.stringify({ certs: MOD.certs, revoked: MOD.revoked, bans: MOD.bans })); } catch (_) {} };
+try { ID.name = (localStorage.getItem('slaptag-name') || '').slice(0, 16); } catch (_) {}
+if (!ID.name) ID.name = 'Mono' + Math.floor(100 + Math.random() * 900);
+
+const enc = new TextEncoder();
+const b64u = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const ub64u = (str) => { const p = str.replace(/-/g, '+').replace(/_/g, '/'); return Uint8Array.from(atob(p + '='.repeat((4 - p.length % 4) % 4)), c => c.charCodeAt(0)); };
+const ECDSA = { name: 'ECDSA', namedCurve: 'P-256' }, SIGN = { name: 'ECDSA', hash: 'SHA-256' };
+const pubCache = new Map();
+async function importPub(pk) {
+  const key = pk.x + pk.y;
+  if (!pubCache.has(key)) pubCache.set(key, crypto.subtle.importKey('jwk', { kty: 'EC', crv: 'P-256', x: pk.x, y: pk.y, ext: true }, ECDSA, true, ['verify']));
+  return pubCache.get(key);
+}
+async function fpOf(pk) { return b64u(await crypto.subtle.digest('SHA-256', enc.encode(pk.x + '.' + pk.y))).slice(0, 16); }
+async function signText(text) { return b64u(await crypto.subtle.sign(SIGN, ID.priv, enc.encode(text))); }
+async function verifyText(pk, text, sig) {
+  try { return await crypto.subtle.verify(SIGN, await importPub(pk), ub64u(sig), enc.encode(text)); } catch (_) { return false; }
+}
+let CREATOR_FP = '';
+async function initIdentity() {
+  try {
+    CREATOR_FP = await fpOf(CREATOR_PUB);
+    // La clave de creador puede llegar en el enlace (#creador=...) o pegada en el panel
+    const m = location.hash.match(/creador=([A-Za-z0-9_-]{43})/);
+    if (m) { localStorage.setItem('slaptag-creator', m[1]); history.replaceState(null, '', location.pathname + location.search); }
+    const d = localStorage.getItem('slaptag-creator');
+    if (d) {
+      try {
+        const priv = await crypto.subtle.importKey('jwk', { kty: 'EC', crv: 'P-256', ...CREATOR_PUB, d, ext: true }, ECDSA, true, ['sign']);
+        const sig = b64u(await crypto.subtle.sign(SIGN, priv, enc.encode('prueba')));
+        if (await verifyText(CREATOR_PUB, 'prueba', sig)) { ID.priv = priv; ID.pub = CREATOR_PUB; }
+      } catch (_) {}
+      if (!ID.priv) { localStorage.removeItem('slaptag-creator'); setStatus('Esa clave de creador no es válida.', 'err'); }
+    }
+    if (!ID.priv) { // identidad normal de este dispositivo
+      let jwk = null;
+      try { jwk = JSON.parse(localStorage.getItem('slaptag-id') || 'null'); } catch (_) {}
+      if (!jwk) {
+        const kp = await crypto.subtle.generateKey(ECDSA, true, ['sign', 'verify']);
+        jwk = await crypto.subtle.exportKey('jwk', kp.privateKey);
+        localStorage.setItem('slaptag-id', JSON.stringify({ x: jwk.x, y: jwk.y, d: jwk.d }));
+      }
+      ID.priv = await crypto.subtle.importKey('jwk', { kty: 'EC', crv: 'P-256', x: jwk.x, y: jwk.y, d: jwk.d, ext: true }, ECDSA, true, ['sign']);
+      ID.pub = { x: jwk.x, y: jwk.y };
+    }
+    ID.fp = await fpOf(ID.pub);
+    ID.ready = true;
+    if (roleOf(ID.fp) === 'creator') { hudFlash('👑 Eres el CREADOR'); setStatus('👑 Entraste como creador. Tienes el mod menu.', 'ok'); }
+    renderModPanel();
+  } catch (e) { console.warn('Identidad', e); }
+}
+function roleOf(fp) {
+  if (!fp) return '';
+  if (fp === CREATOR_FP) return 'creator';
+  if (MOD.certs[fp] && !MOD.revoked.includes(fp)) return 'mod';
+  return '';
+}
+const myRole = () => ID.ready ? roleOf(ID.fp) : '';
+const roleIcon = (r) => r === 'creator' ? '👑 ' : r === 'mod' ? '🛡️ ' : '';
+function setMyName(n) {
+  n = String(n || '').replace(/[<>]/g, '').trim().slice(0, 16);
+  if (!n) return;
+  ID.name = n;
+  try { localStorage.setItem('slaptag-name', n); } catch (_) {}
+  document.getElementById('nameInput').value = n;
+  hudFlash('Nombre: ' + n);
+}
+
+// ---- Acciones de moderación (firmadas) ----
+async function modAction(act, targetFp) {
+  const role = myRole();
+  if (!role || !targetFp) return;
+  if (targetFp === CREATOR_FP && act !== 'unban') { hudFlash('👑 No se puede contra el creador'); return; }
+  if ((act === 'mod' || act === 'unban') && role !== 'creator') return;
+  const ts = Date.now();
+  let msg;
+  if (act === 'mod') {
+    msg = roleOf(targetFp) === 'mod'
+      ? { t: 'revoke', fp: targetFp, ts, sig: await signText(`revoke|${targetFp}|${ts}`) }
+      : { t: 'grant', fp: targetFp, sig: await signText('mod|' + targetFp) };
+  } else {
+    msg = { t: 'modact', act, target: targetFp, by: ID.fp, pk: ID.pub, mc: MOD.certs[ID.fp] || '', ts, sig: await signText(`${act}|${targetFp}|${ts}`) };
+  }
+  await handleModMsg(msg);
+  netSend(msg);
+}
+async function handleModMsg(m) {
+  if (m.t === 'grant') {
+    if (typeof m.fp !== 'string' || !(await verifyText(CREATOR_PUB, 'mod|' + m.fp, m.sig))) return;
+    MOD.certs[m.fp] = m.sig; MOD.revoked = MOD.revoked.filter(f => f !== m.fp); saveMod();
+    if (m.fp === ID.fp) { hudFlash('🛡️ ¡Ahora eres MODERADOR!'); setStatus('🛡️ El creador te hizo moderador. Botón Y / tecla H = martillo.', 'ok'); }
+    else hudFlash(`🛡️ ${nameOfFp(m.fp)} ahora es mod`);
+  } else if (m.t === 'revoke') {
+    if (typeof m.fp !== 'string' || !(await verifyText(CREATOR_PUB, `revoke|${m.fp}|${m.ts}`, m.sig))) return;
+    if (!MOD.revoked.includes(m.fp)) MOD.revoked.push(m.fp);
+    delete MOD.certs[m.fp]; saveMod();
+    if (m.fp === ID.fp) { MOD.tool = ''; hudFlash('Ya no eres moderador'); }
+  } else if (m.t === 'modact') {
+    if (!m.pk || typeof m.by !== 'string' || typeof m.target !== 'string' || !['ban', 'kick', 'unban'].includes(m.act)) return;
+    if (Math.abs(Date.now() - (+m.ts || 0)) > 120000) return;                   // órdenes viejas no valen
+    if ((await fpOf(m.pk)) !== m.by) return;                                     // la llave debe ser de quien firma
+    const isCreator = m.by === CREATOR_FP;
+    const isMod = !isCreator && m.mc && !MOD.revoked.includes(m.by) && await verifyText(CREATOR_PUB, 'mod|' + m.by, m.mc);
+    if (!isCreator && !isMod) return;                                            // solo creador o mods
+    if (m.act === 'unban' && !isCreator) return;
+    if (m.target === CREATOR_FP && m.act !== 'unban') return;                    // nadie banea al creador
+    if (!(await verifyText(m.pk, `${m.act}|${m.target}|${m.ts}`, m.sig))) return;
+    if (isMod && !MOD.certs[m.by]) { MOD.certs[m.by] = m.mc; saveMod(); }
+    if (m.act === 'unban') { MOD.bans = m.target === '*' ? [] : MOD.bans.filter(f => f !== m.target); saveMod(); hudFlash('Desbaneado'); renderModPanel(); return; }
+    if (m.act === 'ban' && !MOD.bans.includes(m.target)) { MOD.bans.push(m.target); saveMod(); }
+    const who = nameOfFp(m.target);
+    if (m.target === ID.fp) { beRemoved(m.act); return; }
+    hudFlash(`${m.act === 'ban' ? '🔨 Baneado' : '👢 Expulsado'}: ${who}`);
+    removeFp(m.target);
+  }
+  renderModPanel();
+}
+function nameOfFp(fp) { if (fp === ID.fp) return ID.name; for (const rp of remotes.values()) if (rp.fp === fp) return rp.name || 'jugador'; return 'jugador'; }
+function removeFp(fp) { // quita al jugador (el anfitrión cierra su conexión)
+  for (const rp of [...remotes.values()]) if (rp.fp === fp) {
+    const c = conns.get(rp.id);
+    if (isHost && c) { try { c.send({ t: 'banned', act: MOD.bans.includes(fp) ? 'ban' : 'kick' }); } catch (_) {} setTimeout(() => c.close(), 300); }
+    removeRemote(rp.id);
+  }
+}
+function beRemoved(act) {
+  const txt = act === 'ban' ? '🔨 Te banearon de la sala' : '👢 Te expulsaron de la sala';
+  hudFlash(txt); setStatus(txt + '.', 'err');
+  setTimeout(() => resetNet(), 400);
+}
+
+// ---- Martillos ----
+const HAMMER_COLORS = { ban: 0xe53935, kick: 0x3f7bff, mod: 0xffc107 };
+function makeHammer(tool) {
+  const g = new THREE.Group();
+  const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.007, 0.11, 8), new THREE.MeshStandardMaterial({ color: 0x6b4423 }));
+  handle.rotation.x = Math.PI / 2; handle.position.z = -0.05;
+  const head = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.03, 0.03), new THREE.MeshStandardMaterial({ color: HAMMER_COLORS[tool], emissive: HAMMER_COLORS[tool], emissiveIntensity: 0.35, metalness: 0.4 }));
+  head.position.z = -0.105;
+  g.add(handle, head); g.userData.tool = tool;
+  return g;
+}
+function setHandHammer(gorilla, tool) { // pone/quita el martillo en la mano derecha de un mono
+  if (!gorilla) return;
+  const hand = gorilla.hands[1];
+  if (hand.userData.hammer && hand.userData.hammer.userData.tool !== tool) { hand.remove(hand.userData.hammer); hand.userData.hammer = null; }
+  if (tool && !hand.userData.hammer) { hand.userData.hammer = makeHammer(tool); hand.add(hand.userData.hammer); }
+}
+const TOOL_NAMES = { ban: '🔨 Martillo de BAN', kick: '👢 Martillo de EXPULSAR', mod: '⭐ Martillo de dar/quitar MOD' };
+function cycleTool() {
+  const role = myRole();
+  if (!role) return;
+  const list = ['', 'ban', 'kick', ...(role === 'creator' ? ['mod'] : [])];
+  MOD.tool = list[(list.indexOf(MOD.tool) + 1) % list.length];
+  hudFlash(MOD.tool ? TOOL_NAMES[MOD.tool] : 'Martillo guardado');
+}
+window.addEventListener('keydown', e => { if (e.code === 'KeyH' && document.activeElement?.tagName !== 'INPUT') cycleTool(); });
+function updateModTools() {
+  if (!myRole()) MOD.tool = '';
+  // botón Y del mando izquierdo: cambiar de martillo
+  const yb = inputSourceForHand[0]?.gamepad?.buttons?.[5]?.pressed || false;
+  if (yb && !MOD.yWas) cycleTool();
+  MOD.yWas = yb;
+  setHandHammer(myGorilla, MOD.tool);
+  if (!MOD.tool || elapsed < MOD.toolCool) return;
+  if (handVel[1].length() < CONFIG.hammerSwing) return; // tiene que ser un martillazo
+  for (const rp of remotes.values()) {
+    if (!rp.hasState) continue;
+    const head = rp.cur.head, sz = rp.g.size || 1;
+    _segA.set(head.x, head.y - 0.1 * sz, head.z); _segB.set(head.x, Math.max(0.05, head.y - 0.45 * sz), head.z);
+    closestOnSegment(handWorld[1], _segA, _segB, _mh);
+    if (handWorld[1].distanceTo(_mh) > CONFIG.handRadius + 0.2 * sz) continue;
+    MOD.toolCool = elapsed + 1;
+    haptic(1, 1, 120); playSlap(2);
+    if (rp.id === 'dummy') { hudFlash('🔨 (es el muñeco de prueba)'); return; }
+    if (!rp.fp) { hudFlash('Ese jugador aún no tiene identidad'); return; }
+    modAction(MOD.tool, rp.fp);
+    return;
+  }
+}
+
+// ---- Etiquetas con nombre sobre la cabeza ----
+function makeNameTag() {
+  const cv = document.createElement('canvas'); cv.width = 512; cv.height = 96;
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }));
+  sp.scale.set(0.42, 0.079, 1); sp.userData = { cv, tex, key: '' };
+  return sp;
+}
+function drawNameTag(sp, name, role) {
+  const key = name + '|' + role;
+  if (sp.userData.key === key) return;
+  sp.userData.key = key;
+  const c = sp.userData.cv.getContext('2d');
+  c.clearRect(0, 0, 512, 96);
+  c.fillStyle = 'rgba(10,12,18,0.6)'; c.beginPath(); c.roundRect ? c.roundRect(8, 10, 496, 76, 30) : c.rect(8, 10, 496, 76); c.fill();
+  c.fillStyle = role === 'creator' ? '#ffd54a' : role === 'mod' ? '#7fd8ff' : '#ffffff';
+  c.font = 'bold 50px system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+  c.fillText(roleIcon(role) + name, 256, 50);
+  sp.userData.tex.needsUpdate = true;
+}
+
+// ---- Panel de moderación (escritorio / celular) ----
+let modPanelNext = 0;
+function renderModPanel() {
+  const role = myRole();
+  const panel = document.getElementById('modPanel');
+  panel.style.display = role ? 'block' : 'none';
+  if (!role) return;
+  document.getElementById('modTitle').textContent = role === 'creator' ? '👑 Mod menu (creador)' : '🛡️ Mod menu (moderador)';
+  document.getElementById('btnUnbanAll').style.display = role === 'creator' ? 'block' : 'none';
+  const list = document.getElementById('modList');
+  const players = [...remotes.values()].filter(rp => rp.id !== 'dummy' && rp.fp);
+  if (!players.length) { list.textContent = 'No hay otros jugadores en la sala.'; return; }
+  list.replaceChildren(...players.map(rp => {
+    const row = document.createElement('div'); row.className = 'p';
+    const r = roleOf(rp.fp);
+    const sp = document.createElement('span'); sp.textContent = roleIcon(r) + (rp.name || 'jugador'); row.append(sp);
+    const btn = (label, act, color) => { const b = document.createElement('button'); b.textContent = label; b.style.background = color;
+      b.addEventListener('click', () => modAction(act, rp.fp)); row.append(b); };
+    if (r !== 'creator') {
+      btn('Expulsar', 'kick', '#3f5bbf'); btn('Banear', 'ban', '#b3261e');
+      if (role === 'creator') btn(r === 'mod' ? 'Quitar mod' : 'Dar mod', 'mod', '#8a6d00');
+    }
+    return row;
+  }));
+}
+document.getElementById('btnUnbanAll').addEventListener('click', () => modAction('unban', '*'));
+document.getElementById('nameInput').value = ID.name;
+document.getElementById('nameInput').addEventListener('change', e => setMyName(e.target.value));
+document.getElementById('btnCreator').addEventListener('click', () => {
+  const v = document.getElementById('creatorInput').value.trim();
+  if (!/^[A-Za-z0-9_-]{43}$/.test(v)) { setStatus('La clave de creador tiene 43 caracteres.', 'err'); return; }
+  localStorage.setItem('slaptag-creator', v); document.getElementById('creatorInput').value = '';
+  initIdentity();
+});
+initIdentity();
 
 /* ============================================================================
    ECONOMÍA: monedas diarias, skins, pase de juego y monedas escondidas
@@ -2400,6 +2698,11 @@ function pressKey(k, hand) {
   } else if (PC.mode === 'MODOS') {
     if (L === '1') requestMode('monster');
     else if (L === '2') requestMode('tag');
+    else if (L === '3') { PC.mode = 'NOMBRE'; PC.name = ''; }
+  } else if (PC.mode === 'NOMBRE') {
+    if (L === 'BORRAR') PC.name = PC.name.slice(0, -1);
+    else if (L === 'ENTRAR') { if (PC.name) setMyName(PC.name.charAt(0) + PC.name.slice(1).toLowerCase()); PC.mode = 'SALA'; }
+    else if (L.length === 1 && PC.name.length < 12) PC.name += L;
   }
   PC.dirty = true;
 }
@@ -2449,7 +2752,14 @@ function drawPCScreen() {
     c.fillStyle = '#cfc3e0'; c.font = '20px system-ui, sans-serif'; c.fillText('Uno al azar es el monstruo y atrapa a todos (se contagia)', 70, 172);
     c.fillStyle = '#ff9a2a'; c.font = 'bold 34px system-ui, sans-serif'; c.fillText('2  MODO ATRAPADAS', 28, 240);
     c.fillStyle = '#cfc3e0'; c.font = '20px system-ui, sans-serif'; c.fillText('Uno la trae y la pasa tocando. Pierde quien la tenga al final', 70, 272);
-    c.fillStyle = '#8fa3c0'; c.fillText('Luego, en el lobby, eliges el nivel de Backrooms con la mano', 28, 340);
+    c.fillStyle = '#7fd8ff'; c.font = 'bold 30px system-ui, sans-serif'; c.fillText('3  CAMBIAR MI NOMBRE', 28, 320);
+    c.fillStyle = '#8fa3c0'; c.font = '18px system-ui, sans-serif'; c.fillText('En el lobby eliges el nivel de Backrooms con la mano', 28, 360);
+  } else if (PC.mode === 'NOMBRE') {
+    const blink = Math.floor(elapsed * 2) % 2 === 0;
+    c.fillStyle = '#8fa3c0'; c.font = '24px system-ui, sans-serif'; c.fillText('TU NOMBRE (letras y números):', 24, 120);
+    c.fillStyle = '#ffffff'; c.font = 'bold 56px monospace'; c.fillText((PC.name || '') + (blink ? '_' : ' '), 24, 196);
+    c.fillStyle = '#7ee787'; c.font = '22px system-ui, sans-serif'; c.fillText('ENTRAR = guardar · BORRAR = borrar', 24, 250);
+    c.fillStyle = '#8fa3c0'; c.fillText('Nombre actual: ' + ID.name, 24, 300);
   } else {
     c.fillStyle = '#8fa3c0'; c.font = '22px system-ui, sans-serif'; c.fillText('Toca R, G o B y luego un número (0-9)', 24, 102);
     ['R', 'G', 'B'].forEach((ch, n) => {
@@ -2562,6 +2872,8 @@ function loop() {
   // 5) Golpes
   detectHits();
   updateMonsterMode();
+  updateModTools();
+  if (elapsed > modPanelNext) { modPanelNext = elapsed + 1; renderModPanel(); }
 
   // 6) Efectos
   updateParticles(dt);
