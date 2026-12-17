@@ -91,7 +91,7 @@
 <body>
 
 <div id="ui">
-  <h1>SLAP TAG <span>XR</span> <small style="font-size:11px;color:#8a93a3">v23</small></h1>
+  <h1>SLAP TAG <span>XR</span> <small style="font-size:11px;color:#8a93a3">v24</small></h1>
   <input id="roomInput" placeholder="Código de sala (ej. mono42)" maxlength="20" autocomplete="off">
   <div class="row">
     <button id="btnCreate">Crear sala</button>
@@ -1486,7 +1486,7 @@ function drawHUD() {
   if (elapsed < hudNext) return;
   hudNext = elapsed + 0.15;
   const players = 1 + [...remotes.keys()].filter(k => k !== 'dummy').length;
-  const l0 = 'v23 · ';
+  const l0 = 'v24 · ';
   const l1 = l0 + (roomCode ? `Sala: ${roomCode}  ·  Jugadores: ${players}` : 'Sin sala (modo solo)');
   const l2 = `Vel: ${loco.vel.length().toFixed(1)} m/s  ${loco.touching[0] || loco.touching[1] ? '· agarrado' : ''}`;
   const hands = renderer.xr.isPresenting
@@ -1643,6 +1643,22 @@ function sendState(dt) {
 }
 
 ui.create.addEventListener('click', createRoom);
+
+/* ---------- Auto-actualización ----------
+   GitHub Pages y el navegador del Quest guardan versiones viejas de la página.
+   Al abrir (y cada minuto fuera de VR) revisamos si hay una versión más nueva y recargamos. */
+const MY_VERSION = 24;
+async function checkUpdate() {
+  if (renderer.xr.isPresenting) return;
+  try {
+    const r = await fetch(location.pathname + '?nocache=' + Date.now(), { cache: 'no-store' });
+    const m = (await r.text()).match(/>v(\d+)<\/small>/);
+    const v = m ? parseInt(m[1], 10) : 0;
+    if (v > MY_VERSION) location.replace(location.pathname + '?v=' + v);
+  } catch (_) { /* sin red o dentro de un marco: no pasa nada */ }
+}
+checkUpdate();
+setInterval(checkUpdate, 60000);
 ui.join.addEventListener('click', () => joinRoom(false));
 ui.input.addEventListener('keydown', e => { if (e.key === 'Enter') joinRoom(); });
 function toggleDummy(on) {
