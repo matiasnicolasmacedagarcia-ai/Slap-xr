@@ -97,7 +97,7 @@
 <body>
 
 <div id="ui">
-  <h1>SLAP TAG <span>XR</span> <small style="font-size:11px;color:#8a93a3">v39</small></h1>
+  <h1>SLAP TAG <span>XR</span> <small style="font-size:11px;color:#8a93a3">v40</small></h1>
   <input id="roomInput" placeholder="Código de sala (ej. mono42)" maxlength="20" autocomplete="off">
   <div class="row">
     <button id="btnCreate">Crear sala</button>
@@ -144,8 +144,8 @@ import * as THREE from 'three';
 const CONFIG = {
   // ---------- Física / locomoción ----------
   gravity: 9.8,                 // m/s² (gravedad del jugador, partículas y piezas)
-  maxSpeed: 6.5,                // m/s, velocidad máxima tras soltar una superficie
-  jumpMultiplier: 1.25,         // multiplica la velocidad promedio al soltar (estilo Gorilla Tag)
+  maxSpeed: 5,                  // m/s, velocidad máxima tras soltar una superficie
+  jumpMultiplier: 1.2,          // multiplica la velocidad promedio al soltar (estilo Gorilla Tag)
   velocityHistoryFrames: 5,     // nº de frames promediados para suavizar el salto
   pushMemory: 0.35,              // s: empujes más viejos que esto no cuentan para el salto
   handRadius: 0.07,             // radio de la esfera de cada mano (m)
@@ -154,7 +154,7 @@ const CONFIG = {
   maxCorrectionPerFrame: 0.35,  // límite de desplazamiento por empuje en un frame (evita teletransportes)
   bodyRadius: 0.22,             // radio de la esfera de los pies/cuerpo
   headRadius: 0.15,             // radio de colisión de la cabeza local
-  groundFriction: 3.8,          // fricción horizontal al estar en el suelo (alta = frenas rápido, no derrapas)
+  groundFriction: 4.8,          // fricción horizontal al estar en el suelo (alta = frenas rápido, no derrapas)
   flingMinSpeed: 0.8,           // m/s: empujón mínimo para "salir disparado" cuando tu mano frena
   flingDrop: 0.45,              // sales disparado cuando la mano baja a esta fracción de su velocidad máxima
   gorillaMode: true,            // true = vista baja estilo gorila (el suelo queda cerca de tus manos)
@@ -170,7 +170,7 @@ const CONFIG = {
   maxCrouch: 0.35,              // m: cuánto puede agacharse el modelo cuando bajas las manos bajo el suelo
   pushRoom: 0.02,               // m reales: el suelo queda a la altura de tu mano relajada (fácil de alcanzar; la física no deja que la mano lo atraviese)
   heightStickSpeed: 0.35,       // m/s: joystick DERECHO arriba/abajo = subir/bajar tu altura (se guarda)
-  pushBoost: 2.3,               // fuerza extra de tus empujones en VR
+  pushBoost: 1.7,              // fuerza extra de tus empujones en VR
   handScale: 1.4,               // tamaño de las manos con dedos
   showOwnArms: true,            // ver tus propios brazos de gorila en primera persona
   armThickness: 0.04,           // grosor de los brazos (m, antes de escalar al tamaño del mono)
@@ -1628,7 +1628,7 @@ function drawHUD() {
   if (elapsed < hudNext) return;
   hudNext = elapsed + 0.15;
   const players = 1 + [...remotes.keys()].filter(k => k !== 'dummy').length;
-  const l0 = `v39 · 🪙${ECO.coins} · `;
+  const l0 = `v40 · 🪙${ECO.coins} · `;
   const l1 = l0 + (roomCode ? `Sala: ${roomCode}  ·  Jugadores: ${players}` : 'Sin sala (modo solo)');
   let l2 = `Vel: ${loco.vel.length().toFixed(1)} m/s  ${loco.touching[0] || loco.touching[1] ? '· agarrado' : ''}`;
   if (GAME.active) {
@@ -1818,7 +1818,7 @@ ui.create.addEventListener('click', createRoom);
 /* ---------- Auto-actualización ----------
    GitHub Pages y el navegador del Quest guardan versiones viejas de la página.
    Al abrir (y cada minuto fuera de VR) revisamos si hay una versión más nueva y recargamos. */
-const MY_VERSION = 39;
+const MY_VERSION = 40;
 async function checkUpdate() {
   if (renderer.xr.isPresenting) return;
   try {
