@@ -91,7 +91,7 @@
 <body>
 
 <div id="ui">
-  <h1>SLAP TAG <span>XR</span> <small style="font-size:11px;color:#8a93a3">v20</small></h1>
+  <h1>SLAP TAG <span>XR</span> <small style="font-size:11px;color:#8a93a3">v21</small></h1>
   <input id="roomInput" placeholder="Código de sala (ej. mono42)" maxlength="20" autocomplete="off">
   <div class="row">
     <button id="btnCreate">Crear sala</button>
@@ -103,7 +103,7 @@
     <summary>Controles</summary>
     <ul>
       <li><b>VR:</b> empuja el suelo/cajas con las manos para moverte y saltar. Golpea a otros con la mano rápida. Dedos: gatillo = índice, grip = los otros dedos, tocar A/B/X/Y = pulgar.</li>
-      <li><b>Suelo:</b> joystick IZQUIERDO arriba = suelo más alto (más fácil de tocar), abajo = más bajo. Se guarda.</li>
+      <li><b>Brazos:</b> joystick IZQUIERDO arriba = brazos más largos, abajo = más cortos. Se guarda.</li>
       <li><b>Computadora:</b> a tu derecha al aparecer. Toca las teclas con la punta del índice: SALA (código + ENTRAR) o COLOR (R/G/B + número).</li>
       <li><b>Escritorio (pruebas):</b> clic en la escena para capturar el ratón, WASD mover, Espacio saltar, clic izq./der. = golpe mano der./izq. (o F / Q). Esc libera el ratón.</li>
     </ul>
@@ -139,14 +139,15 @@ const CONFIG = {
   gorillaMode: true,            // true = vista baja estilo gorila (el suelo queda cerca de tus manos)
   gorillaHeadHeight: 0.45,      // m: altura de los ojos del modelo (= tu vista en VR, así el mono y sus brazos tienen tu tamaño)
   vrHeadHeight: 0.45,           // m: altura de tu vista dentro del juego (siempre abajo, casi a ras del suelo)
-  vrFloorHeight: 0.2,           // m reales: el suelo del juego queda 20 cm sobre tu suelo real (casi el piso, con espacio para empujar)
+  armHangGap: 0.03,             // m en el juego: de pie con los brazos colgando, tus manos quedan esto sobre el suelo (brazos largos que llegan al suelo)
+  armStickSpeed: 0.4,           // joystick IZQUIERDO arriba/abajo = brazos más largos/cortos (se guarda)
   floorStickSpeed: 0.3,         // m/s: joystick IZQUIERDO arriba/abajo = subir/bajar el suelo (se guarda)
-  pushBoost: 3.6,               // compensa que te encogemos: cuánto impulso dan tus empujones en VR
+  pushBoost: 2.2,               // compensa que te encogemos: cuánto impulso dan tus empujones en VR
   handScale: 1.4,               // tamaño de las manos con dedos
   showOwnArms: true,            // ver tus propios brazos de gorila en primera persona
   armThickness: 0.052,          // grosor de los brazos (m, antes de escalar al tamaño del mono)
-  upperArmLength: 0.36,         // m: hombro → codo (brazos largos de gorila)
-  forearmLength: 0.38,          // m: codo → mano
+  upperArmLength: 0.26,         // m: hombro → codo (brazos largos: casi rectos hasta el suelo)
+  forearmLength: 0.28,          // m: codo → mano
   furDarkness: 0,               // 0 = color del jugador puro, 1 = pelaje casi negro
   outline: 0,                   // grosor de contorno (0 = sin contorno)
   desktopWalkSpeed: 3.5,        // sólo modo escritorio
@@ -716,17 +717,21 @@ renderer.xr.addEventListener('sessionend', () => {
    y te encoge para que tu vista quede a vrHeadHeight y el suelo a tu alcance.
    Nunca se vuelve a recalibrar mientras juegas. */
 const heightMeasure = { t: 0, maxEye: 0, done: false, eye: 1.53 };
-let floorAdj = 0; // m reales que el jugador sube (+) o baja (−) el suelo con el joystick izquierdo
-try { const v = parseFloat(localStorage.getItem('slaptag-floor')); if (Number.isFinite(v)) floorAdj = clamp(v, -0.5, 0.5); } catch (_) {}
+let armAdj = 0; // ajuste manual del largo de brazos (joystick izquierdo), se guarda
+try { const v = parseFloat(localStorage.getItem('slaptag-arms')); if (Number.isFinite(v)) armAdj = clamp(v, -0.5, 1); } catch (_) {}
+let armFactor = 1; // cuánto se alejan tus manos de tu cabeza en el juego por cada metro real
+/* Te encoge (vista a vrHeadHeight, el suelo del juego = tu suelo real) y te da
+   BRAZOS LARGOS: tus manos se alejan de tu cabeza más que en la vida real, para que
+   de pie, con los brazos colgando, queden justo encima del suelo. */
 function applyHeight(on, eye = heightMeasure.eye) {
   const vr = CONFIG.gorillaMode && on;
-  if (!vr) { view.scale.setScalar(1); view.position.y = 0; return; }
+  if (!vr) { view.scale.setScalar(1); view.position.y = 0; armFactor = 1; return; }
   heightMeasure.eye = eye;
-  const floorReal = clamp(CONFIG.vrFloorHeight + floorAdj, 0, eye - 0.3); // altura real donde tocas el suelo
-  const contact = CONFIG.handRadius;
-  const s = (CONFIG.vrHeadHeight - contact) / (eye - floorReal);
+  const s = CONFIG.vrHeadHeight / eye;
   view.scale.setScalar(s);
-  view.position.y = CONFIG.vrHeadHeight - s * eye;
+  view.position.y = 0;
+  const hang = 0.477 * eye; // distancia real ojos → muñecas con los brazos colgando
+  armFactor = (CONFIG.vrHeadHeight - CONFIG.handRadius - CONFIG.armHangGap) / hang * (1 + armAdj);
 }
 function measureHeight(dt) {
   if (!renderer.xr.isPresenting) return;
@@ -738,14 +743,14 @@ function measureHeight(dt) {
       if (heightMeasure.maxEye > 0.9) applyHeight(true, heightMeasure.maxEye);
     }
   }
-  // Joystick IZQUIERDO arriba/abajo: sube/baja el suelo a tu gusto (manual, se guarda)
+  // Joystick IZQUIERDO arriba/abajo: brazos más largos/cortos (manual, se guarda)
   const ax = inputSourceForHand[0]?.gamepad?.axes;
   const y = ax ? (ax.length >= 4 ? ax[3] : ax[1]) : 0;
   if (Math.abs(y) > 0.5) {
-    floorAdj = clamp(floorAdj - y * CONFIG.floorStickSpeed * dt, -0.5, 0.5);
+    armAdj = clamp(armAdj - y * CONFIG.armStickSpeed * dt, -0.5, 1);
     applyHeight(true);
-    hudFlash(`Suelo ${floorAdj >= 0 ? '+' : ''}${Math.round(floorAdj * 100)} cm`);
-    try { localStorage.setItem('slaptag-floor', floorAdj.toFixed(3)); } catch (_) {}
+    hudFlash(`Brazos ${armAdj >= 0 ? '+' : ''}${Math.round(armAdj * 100)}%`);
+    try { localStorage.setItem('slaptag-arms', armAdj.toFixed(3)); } catch (_) {}
   }
 }
 
@@ -767,7 +772,8 @@ function updateXRHands() {
       try { pose = space ? frame.getPose(space, ref) : null; } catch (_) {}
       if (pose) {
         const p = pose.transform.position, o = pose.transform.orientation;
-        handLocal[idx].set(p.x, p.y, p.z).multiplyScalar(view.scale.x).add(view.position);
+        // brazos largos: la mano se aleja de la cabeza armFactor veces
+        handLocal[idx].set(p.x, p.y, p.z).sub(camera.position).multiplyScalar(armFactor).add(headL);
         handQuat[idx].set(o.x, o.y, o.z, o.w);
         handTracked[idx] = true;
       }
@@ -782,7 +788,7 @@ function updateXRHands() {
   }
   for (let i = 0; i < 2; i++) {
     if (handTracked[i]) continue;
-    if (gripForHand[i] && gripForHand[i].visible) { handLocal[i].copy(gripForHand[i].position).multiplyScalar(view.scale.x).add(view.position); handTracked[i] = true; }
+    if (gripForHand[i] && gripForHand[i].visible) { handLocal[i].copy(gripForHand[i].position).sub(camera.position).multiplyScalar(armFactor).add(headL); handTracked[i] = true; }
     else handLocal[i].set(headL.x + (i === 0 ? -0.25 : 0.25), headL.y - 0.45, headL.z - 0.2);
   }
 }
@@ -1469,7 +1475,7 @@ function drawHUD() {
   if (elapsed < hudNext) return;
   hudNext = elapsed + 0.15;
   const players = 1 + [...remotes.keys()].filter(k => k !== 'dummy').length;
-  const l0 = 'v20 · ';
+  const l0 = 'v21 · ';
   const l1 = l0 + (roomCode ? `Sala: ${roomCode}  ·  Jugadores: ${players}` : 'Sin sala (modo solo)');
   const l2 = `Vel: ${loco.vel.length().toFixed(1)} m/s  ${loco.touching[0] || loco.touching[1] ? '· agarrado' : ''}`;
   const hands = renderer.xr.isPresenting
