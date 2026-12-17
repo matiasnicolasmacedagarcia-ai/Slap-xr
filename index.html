@@ -91,7 +91,7 @@
 <body>
 
 <div id="ui">
-  <h1>SLAP TAG <span>XR</span> <small style="font-size:11px;color:#8a93a3">v32</small></h1>
+  <h1>SLAP TAG <span>XR</span> <small style="font-size:11px;color:#8a93a3">v33</small></h1>
   <input id="roomInput" placeholder="Código de sala (ej. mono42)" maxlength="20" autocomplete="off">
   <div class="row">
     <button id="btnCreate">Crear sala</button>
@@ -143,18 +143,18 @@ const CONFIG = {
   gorillaMode: true,            // true = vista baja estilo gorila (el suelo queda cerca de tus manos)
   gorillaHeadHeight: 0.45,      // m: altura de los ojos del modelo (= tu vista en VR, así el mono y sus brazos tienen tu tamaño)
   vrHeadHeight: 0.45,           // m: altura de tu vista dentro del juego (siempre abajo, casi a ras del suelo)
-  floorAtTorso: 0.73,           // el suelo del juego queda a esta fracción de la altura de tus ojos (0.73 ≈ mitad del torso)
   monsterRoundSeconds: 120,     // modo monstruo: duración de la ronda
   caughtBecomeMonster: true,    // modo monstruo: los atrapados se vuelven monstruos
   monsterPushBoost: 1.15,       // el monstruo se impulsa un poco más fuerte
   maxCrouch: 0.35,              // m: cuánto puede agacharse el modelo cuando bajas las manos bajo el suelo
+  pushRoom: 0.12,               // m reales: el suelo queda esto por encima de tu mano con el brazo completo abajo (espacio para empujar)
   heightStickSpeed: 0.35,       // m/s: joystick DERECHO arriba/abajo = subir/bajar tu altura (se guarda)
   pushBoost: 1.0,               // fuerza extra de tus empujones en VR
   handScale: 1.4,               // tamaño de las manos con dedos
   showOwnArms: true,            // ver tus propios brazos de gorila en primera persona
   armThickness: 0.04,           // grosor de los brazos (m, antes de escalar al tamaño del mono)
-  upperArmLength: 0.26,         // m: hombro → codo (brazos largos: casi rectos hasta el suelo)
-  forearmLength: 0.28,          // m: codo → mano
+  upperArmLength: 0.19,         // m: hombro → codo (con el brazo completo abajo queda RECTO hasta el suelo)
+  forearmLength: 0.20,          // m: codo → mano
   furDarkness: 0,               // 0 = color del jugador puro, 1 = pelaje casi negro
   outline: 0,                   // grosor de contorno (0 = sin contorno)
   desktopWalkSpeed: 3.5,        // sólo modo escritorio
@@ -759,9 +759,10 @@ function applyHeight(on, eye = heightMeasure.eye) {
   const s = headTarget / eye;
   view.scale.setScalar(s);
   view.position.y = 0;
-  // El suelo del juego queda a la MITAD DE TU TORSO: te impulsas con las manos a la altura de pecho/cintura.
-  // (Las manos que cuelgan por debajo del suelo no te levantan: solo cuenta la mano que ENTRA desde arriba.)
-  const floorReal = CONFIG.floorAtTorso * eye;
+  // El suelo del juego queda donde llegan tus manos con el BRAZO COMPLETO hacia abajo
+  // (medido al entrar en VR): bajas el brazo entero → el mono baja el brazo entero hasta el suelo.
+  const hang = heightMeasure.hang || 0.53 * eye;               // ojos → mandos con los brazos relajados
+  const floorReal = clamp(eye - hang + CONFIG.pushRoom, 0.3 * eye, 0.65 * eye); // + un poco de espacio para empujar
   armFactor = (headTarget - CONFIG.handRadius) / Math.max(0.2, eye - floorReal) * (1 + armAdj);
 }
 function measureHeight(dt) {
@@ -1543,7 +1544,7 @@ function drawHUD() {
   if (elapsed < hudNext) return;
   hudNext = elapsed + 0.15;
   const players = 1 + [...remotes.keys()].filter(k => k !== 'dummy').length;
-  const l0 = 'v32 · ';
+  const l0 = 'v33 · ';
   const l1 = l0 + (roomCode ? `Sala: ${roomCode}  ·  Jugadores: ${players}` : 'Sin sala (modo solo)');
   let l2 = `Vel: ${loco.vel.length().toFixed(1)} m/s  ${loco.touching[0] || loco.touching[1] ? '· agarrado' : ''}`;
   if (GAME.active) {
@@ -1728,7 +1729,7 @@ ui.create.addEventListener('click', createRoom);
 /* ---------- Auto-actualización ----------
    GitHub Pages y el navegador del Quest guardan versiones viejas de la página.
    Al abrir (y cada minuto fuera de VR) revisamos si hay una versión más nueva y recargamos. */
-const MY_VERSION = 32;
+const MY_VERSION = 33;
 async function checkUpdate() {
   if (renderer.xr.isPresenting) return;
   try {
