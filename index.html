@@ -91,7 +91,7 @@
 <body>
 
 <div id="ui">
-  <h1>SLAP TAG <span>XR</span> <small style="font-size:11px;color:#8a93a3">v37</small></h1>
+  <h1>SLAP TAG <span>XR</span> <small style="font-size:11px;color:#8a93a3">v38</small></h1>
   <input id="roomInput" placeholder="Código de sala (ej. mono42)" maxlength="20" autocomplete="off">
   <div class="row">
     <button id="btnCreate">Crear sala</button>
@@ -127,7 +127,7 @@ import * as THREE from 'three';
 const CONFIG = {
   // ---------- Física / locomoción ----------
   gravity: 9.8,                 // m/s² (gravedad del jugador, partículas y piezas)
-  maxSpeed: 4.5,                // m/s, velocidad máxima tras soltar una superficie
+  maxSpeed: 5.5,                // m/s, velocidad máxima tras soltar una superficie
   jumpMultiplier: 1.1,          // multiplica la velocidad promedio al soltar (estilo Gorilla Tag)
   velocityHistoryFrames: 4,     // nº de frames promediados para suavizar el salto
   pushMemory: 0.35,              // s: empujes más viejos que esto no cuentan para el salto
@@ -137,7 +137,7 @@ const CONFIG = {
   maxCorrectionPerFrame: 0.35,  // límite de desplazamiento por empuje en un frame (evita teletransportes)
   bodyRadius: 0.22,             // radio de la esfera de los pies/cuerpo
   headRadius: 0.15,             // radio de colisión de la cabeza local
-  groundFriction: 7,            // fricción horizontal al estar en el suelo (alta = frenas rápido, no derrapas)
+  groundFriction: 4.5,          // fricción horizontal al estar en el suelo (alta = frenas rápido, no derrapas)
   flingMinSpeed: 0.6,           // m/s: empujón mínimo para "salir disparado" cuando tu mano frena
   flingDrop: 0.45,              // sales disparado cuando la mano baja a esta fracción de su velocidad máxima
   gorillaMode: true,            // true = vista baja estilo gorila (el suelo queda cerca de tus manos)
@@ -147,9 +147,9 @@ const CONFIG = {
   caughtBecomeMonster: true,    // modo monstruo: los atrapados se vuelven monstruos
   monsterPushBoost: 1.15,       // el monstruo se impulsa un poco más fuerte
   maxCrouch: 0.35,              // m: cuánto puede agacharse el modelo cuando bajas las manos bajo el suelo
-  pushRoom: -0.06,              // m reales: negativo = el suelo queda 6 cm por DEBAJO de tu mano relajada → la mano nunca lo atraviesa
+  pushRoom: 0.02,               // m reales: el suelo queda a la altura de tu mano relajada (fácil de alcanzar; la física no deja que la mano lo atraviese)
   heightStickSpeed: 0.35,       // m/s: joystick DERECHO arriba/abajo = subir/bajar tu altura (se guarda)
-  pushBoost: 1.0,               // fuerza extra de tus empujones en VR
+  pushBoost: 1.5,               // fuerza extra de tus empujones en VR
   handScale: 1.4,               // tamaño de las manos con dedos
   showOwnArms: true,            // ver tus propios brazos de gorila en primera persona
   armThickness: 0.04,           // grosor de los brazos (m, antes de escalar al tamaño del mono)
@@ -900,7 +900,8 @@ function updateLocomotion(dt) {
       _corr.add(_tc);
       n++; stuck = true; nowTouch[i] = true;
     } else if (depth > 0 && depth < 0.09 && loco.prevDepth[i] < 0.03 &&
-               _tc.subVectors(handLocal[i], loco.prevLocal[i]).dot(_tn) < -0.0008) {
+               (_tc.subVectors(handLocal[i], loco.prevLocal[i]).dot(_tn) < -0.0008 || loco.vel.dot(_tn) < -0.3)) {
+      // (o cuando CAES sobre tus manos: se apoyan en vez de atravesar el suelo)
       // Solo cuenta si TU MANO se mueve hacia la superficie (no cuando tu cuerpo cae sobre ella):
       // así, al aterrizar con los brazos colgando, no te quedas parado sobre las manos.
       // Contacto nuevo (la mano ENTRA desde fuera): sacar la mano de la superficie empujando el rig.
@@ -1545,7 +1546,7 @@ function drawHUD() {
   if (elapsed < hudNext) return;
   hudNext = elapsed + 0.15;
   const players = 1 + [...remotes.keys()].filter(k => k !== 'dummy').length;
-  const l0 = 'v37 · ';
+  const l0 = 'v38 · ';
   const l1 = l0 + (roomCode ? `Sala: ${roomCode}  ·  Jugadores: ${players}` : 'Sin sala (modo solo)');
   let l2 = `Vel: ${loco.vel.length().toFixed(1)} m/s  ${loco.touching[0] || loco.touching[1] ? '· agarrado' : ''}`;
   if (GAME.active) {
@@ -1730,7 +1731,7 @@ ui.create.addEventListener('click', createRoom);
 /* ---------- Auto-actualización ----------
    GitHub Pages y el navegador del Quest guardan versiones viejas de la página.
    Al abrir (y cada minuto fuera de VR) revisamos si hay una versión más nueva y recargamos. */
-const MY_VERSION = 37;
+const MY_VERSION = 38;
 async function checkUpdate() {
   if (renderer.xr.isPresenting) return;
   try {
