@@ -91,7 +91,7 @@
 <body>
 
 <div id="ui">
-  <h1>SLAP TAG <span>XR</span> <small style="font-size:11px;color:#8a93a3">v24</small></h1>
+  <h1>SLAP TAG <span>XR</span> <small style="font-size:11px;color:#8a93a3">v25</small></h1>
   <input id="roomInput" placeholder="Código de sala (ej. mono42)" maxlength="20" autocomplete="off">
   <div class="row">
     <button id="btnCreate">Crear sala</button>
@@ -103,7 +103,6 @@
     <summary>Controles</summary>
     <ul>
       <li><b>VR:</b> empuja el suelo/cajas con las manos para moverte y saltar. Golpea a otros con la mano rápida. Dedos: gatillo = índice, grip = los otros dedos, tocar A/B/X/Y = pulgar.</li>
-      <li><b>Brazos:</b> joystick IZQUIERDO arriba = brazos más largos, abajo = más cortos. Se guarda.</li>
       <li><b>Computadora:</b> a tu derecha al aparecer. Toca las teclas con la punta del índice: SALA (código + ENTRAR) o COLOR (R/G/B + número).</li>
       <li><b>Escritorio (pruebas):</b> clic en la escena para capturar el ratón, WASD mover, Espacio saltar, clic izq./der. = golpe mano der./izq. (o F / Q). Esc libera el ratón.</li>
     </ul>
@@ -140,7 +139,6 @@ const CONFIG = {
   gorillaHeadHeight: 0.45,      // m: altura de los ojos del modelo (= tu vista en VR, así el mono y sus brazos tienen tu tamaño)
   vrHeadHeight: 0.45,           // m: altura de tu vista dentro del juego (siempre abajo, casi a ras del suelo)
   armHangGap: 0.012,            // m en el juego: de pie con los brazos colgando, tus manos quedan esto SOBRE el suelo (así no flotas)
-  armStickSpeed: 0.4,           // joystick IZQUIERDO arriba/abajo = brazos más largos/cortos (se guarda)
   floorStickSpeed: 0.3,         // m/s: joystick IZQUIERDO arriba/abajo = subir/bajar el suelo (se guarda)
   pushBoost: 2.2,               // compensa que te encogemos: cuánto impulso dan tus empujones en VR
   handScale: 1.4,               // tamaño de las manos con dedos
@@ -717,8 +715,8 @@ renderer.xr.addEventListener('sessionend', () => {
    y te encoge para que tu vista quede a vrHeadHeight y el suelo a tu alcance.
    Nunca se vuelve a recalibrar mientras juegas. */
 const heightMeasure = { t: 0, maxEye: 0, done: false, eye: 1.53, hang: 0, hangSum: 0, hangN: 0 };
-let armAdj = 0; // ajuste manual del largo de brazos (joystick izquierdo), se guarda
-try { const v = parseFloat(localStorage.getItem('slaptag-arms')); if (Number.isFinite(v)) armAdj = clamp(v, -0.5, 1); } catch (_) {}
+const armAdj = 0; // sin ajustes guardados: los brazos siempre tienen su largo completo
+try { ['slaptag-arms', 'slaptag-floor', 'slaptag-height'].forEach(k => localStorage.removeItem(k)); } catch (_) {} // borra ajustes viejos
 let armFactor = 1; // cuánto se alejan tus manos de tu cabeza en el juego por cada metro real
 /* Te encoge (vista a vrHeadHeight, el suelo del juego = tu suelo real) y te da
    BRAZOS LARGOS: tus manos se alejan de tu cabeza más que en la vida real, para que
@@ -753,15 +751,6 @@ function measureHeight(dt) {
       if (heightMeasure.hangN > 10) heightMeasure.hang = heightMeasure.hangSum / heightMeasure.hangN;
       if (heightMeasure.maxEye > 0.9) applyHeight(true, heightMeasure.maxEye);
     }
-  }
-  // Joystick IZQUIERDO arriba/abajo: brazos más largos/cortos (manual, se guarda)
-  const ax = inputSourceForHand[0]?.gamepad?.axes;
-  const y = ax ? (ax.length >= 4 ? ax[3] : ax[1]) : 0;
-  if (Math.abs(y) > 0.5) {
-    armAdj = clamp(armAdj - y * CONFIG.armStickSpeed * dt, -0.5, 1);
-    applyHeight(true);
-    hudFlash(`Brazos ${armAdj >= 0 ? '+' : ''}${Math.round(armAdj * 100)}%`);
-    try { localStorage.setItem('slaptag-arms', armAdj.toFixed(3)); } catch (_) {}
   }
 }
 
@@ -1486,7 +1475,7 @@ function drawHUD() {
   if (elapsed < hudNext) return;
   hudNext = elapsed + 0.15;
   const players = 1 + [...remotes.keys()].filter(k => k !== 'dummy').length;
-  const l0 = 'v24 · ';
+  const l0 = 'v25 · ';
   const l1 = l0 + (roomCode ? `Sala: ${roomCode}  ·  Jugadores: ${players}` : 'Sin sala (modo solo)');
   const l2 = `Vel: ${loco.vel.length().toFixed(1)} m/s  ${loco.touching[0] || loco.touching[1] ? '· agarrado' : ''}`;
   const hands = renderer.xr.isPresenting
@@ -1647,7 +1636,7 @@ ui.create.addEventListener('click', createRoom);
 /* ---------- Auto-actualización ----------
    GitHub Pages y el navegador del Quest guardan versiones viejas de la página.
    Al abrir (y cada minuto fuera de VR) revisamos si hay una versión más nueva y recargamos. */
-const MY_VERSION = 24;
+const MY_VERSION = 25;
 async function checkUpdate() {
   if (renderer.xr.isPresenting) return;
   try {
