@@ -1,0 +1,1333 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>Slap Tag XR — prototipo</title>
+<meta name="claude:search" content="Prototipo de juego 3D WebXR estilo Gorilla Tag hecho con Three.js: te mueves empujando el suelo y unas cajas con las manos y golpeas a otros jugadores. Los golpes sueltan partículas rojas, manchas, piezas del avatar que salen volando e hilos elásticos. Incluye salas multijugador por código, un muñeco de prueba y controles de escritorio con teclado y ratón.">
+
+<!--
+  ============================================================================
+  SLAP TAG XR — Prototipo WebXR en un solo archivo
+  ----------------------------------------------------------------------------
+  - Three.js (módulos ES) y PeerJS se cargan desde cdn.jsdelivr.net, que envía
+    cabeceras CORS correctas → funciona tal cual en GitHub Pages.
+  - No se carga ningún archivo local (sin texturas, sin JSON, sin fuentes),
+    así que no hay peticiones que puedan fallar por CORS.
+  - WebXR exige HTTPS: GitHub Pages ya lo sirve por HTTPS.
+  - Para publicar: sube este archivo como index.html a tu repo y activa Pages.
+  - Multiplayer: usa el servidor público gratuito de PeerJS (0.peerjs.com)
+    sólo para la señalización; los datos viajan P2P por WebRTC.
+  ============================================================================
+-->
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #000; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+  canvas { display: block; }
+  #ui {
+    position: absolute; top: 12px; left: 12px; z-index: 10; width: 270px;
+    background: rgba(15, 18, 24, 0.86); color: #eee; padding: 14px 16px; border-radius: 12px;
+    box-shadow: 0 6px 24px rgba(0,0,0,.35); font-size: 14px;
+  }
+  #ui h1 { font-size: 18px; margin: 0 0 10px; letter-spacing: .5px; }
+  #ui h1 span { color: #ff4a4a; }
+  #ui input {
+    width: 100%; box-sizing: border-box; padding: 9px 10px; font-size: 15px; border-radius: 8px;
+    border: 1px solid #444; background: #1e232c; color: #fff; text-transform: lowercase; margin-bottom: 8px;
+  }
+  #ui .row { display: flex; gap: 8px; margin-bottom: 8px; }
+  #ui button {
+    flex: 1; padding: 9px 8px; font-size: 14px; font-weight: 600; border-radius: 8px; border: 0;
+    background: #e53935; color: #fff; cursor: pointer;
+  }
+  #ui button.alt { background: #3949ab; }
+  #ui button.ghost { background: #333a46; width: 100%; }
+  #ui button:hover { filter: brightness(1.12); }
+  #status { margin: 8px 0 0; font-size: 13px; color: #b9c3d0; line-height: 1.35; min-height: 2.6em; }
+  #status.ok { color: #7ee787; } #status.err { color: #ff8080; }
+  #ui details { margin-top: 8px; font-size: 12.5px; color: #aab; }
+  #ui details li { margin: 3px 0; }
+  #ui summary { cursor: pointer; color: #ccd; }
+  #xrBox { position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%); z-index: 11; text-align: center; width: min(92vw, 440px); }
+  #xrBtn {
+    padding: 14px 28px; font-size: 17px; font-weight: 800; letter-spacing: 1px; border-radius: 12px; border: 2px solid #fff;
+    background: rgba(229,57,53,.92); color: #fff; cursor: pointer; min-height: 48px;
+  }
+  #xrBtn:disabled { background: rgba(40,44,52,.88); border-color: #777; color: #bbb; cursor: default; }
+  #xrMsg { margin-top: 8px; font-size: 13px; line-height: 1.4; color: #fff; background: rgba(15,18,24,.86); padding: 8px 12px; border-radius: 10px; }
+  #xrMsg:empty { display: none; }
+  #xrMsg a { color: #8fd0ff; }
+</style>
+
+<!-- Polyfill WebXR: sólo se activa en móviles sin WebXR nativo (modo Cardboard) -->
+<script src="https://cdn.jsdelivr.net/npm/webxr-polyfill@2.0.3/build/webxr-polyfill.min.js"></script>
+<!-- PeerJS (UMD, expone window.Peer) -->
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+
+<!-- Import map para Three.js y sus addons -->
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+
+<div id="ui">
+  <h1>SLAP TAG <span>XR</span></h1>
+  <input id="roomInput" placeholder="Código de sala (ej. mono42)" maxlength="20" autocomplete="off">
+  <div class="row">
+    <button id="btnCreate">Crear sala</button>
+    <button id="btnJoin" class="alt">Unirse</button>
+  </div>
+  <button id="btnDummy" class="ghost">Añadir muñeco de prueba</button>
+  <p id="status">Sin conexión. Puedes jugar solo, crear una sala o unirte a una.</p>
+  <details>
+    <summary>Controles</summary>
+    <ul>
+      <li><b>VR:</b> empuja el suelo/cajas con las manos para moverte y saltar. Golpea a otros con la mano rápida.</li>
+      <li><b>Escritorio (pruebas):</b> clic en la escena para capturar el ratón, WASD mover, Espacio saltar, clic izq./der. = golpe mano der./izq. (o F / Q). Esc libera el ratón.</li>
+    </ul>
+  </details>
+</div>
+
+<div id="xrBox">
+  <button id="xrBtn" disabled>Comprobando WebXR…</button>
+  <div id="xrMsg"></div>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+
+/* ============================================================================
+   CONFIGURACIÓN — todo lo fácil de ajustar está aquí
+   ========================================================================== */
+const CONFIG = {
+  // ---------- Física / locomoción ----------
+  gravity: 9.8,                 // m/s² (gravedad del jugador, partículas y piezas)
+  maxSpeed: 8.5,                // m/s, velocidad máxima tras soltar una superficie
+  jumpMultiplier: 1.1,          // multiplica la velocidad promedio al soltar (estilo Gorilla Tag)
+  velocityHistoryFrames: 4,     // nº de frames promediados para suavizar el salto
+  handRadius: 0.07,             // radio de la esfera de cada mano (m)
+  handStickSlop: 0.02,          // distancia a la que la mano "sigue pegada" a la superficie
+  maxCorrectionPerFrame: 0.35,  // límite de desplazamiento por empuje en un frame (evita teletransportes)
+  bodyRadius: 0.22,             // radio de la esfera de los pies/cuerpo
+  headRadius: 0.15,             // radio de colisión de la cabeza local
+  groundFriction: 6,            // fricción horizontal al estar en el suelo
+  desktopWalkSpeed: 3.5,        // sólo modo escritorio
+  desktopJump: 5,               // sólo modo escritorio
+
+  // ---------- Golpes ----------
+  hitSpeedThreshold: 2.5,       // m/s: velocidad mínima de la mano para contar como golpe
+  hitCooldown: 0.6,             // s entre golpes de la misma mano al mismo jugador
+  hitForce: 4.5,                // fuerza base con la que salen volando las piezas
+  hitUpBias: 0.35,              // componente hacia arriba añadida a la dirección del golpe
+  knockback: 3.0,               // empujón que recibe el jugador golpeado
+
+  // ---------- Partículas ----------
+  particleCount: 35,            // partículas por golpe
+  particleColor: 0x8a0303,      // color de partículas y manchas
+  particleSpeed: 4.0,           // velocidad base de salida
+  particleSpread: 0.55,         // 0 = todas en la dirección del golpe, 1 = muy dispersas
+  particleBounce: 0.35,         // rebote (0 = nada, 1 = perfecto)
+  particleLifetime: 2.6,        // s de vida de cada partícula
+  particleMax: 900,             // tamaño del pool instanciado
+
+  // ---------- Manchas (decals) ----------
+  decalLifetime: 8,             // s visibles al 100%
+  decalFade: 1.2,               // s de desvanecimiento después
+  decalMax: 350,                // máximo simultáneo (recicla las más viejas)
+
+  // ---------- Rig rompible ----------
+  brokenDuration: 3,            // s que el avatar permanece desarmado
+  pieceSpin: 12,                // rad/s máximos de giro de las piezas
+  pieceBounce: 0.35,
+
+  // ---------- Hilos elásticos (tendrils / cheese pull) ----------
+  tendrilMin: 5,                // mínimo de hilos por golpe
+  tendrilMax: 8,                // máximo de hilos por golpe
+  tendrilMaxStretch: 2.5,       // m: distancia a la que el hilo se rompe
+  tendrilRadius: 0.013,         // grosor base del hilo
+  tendrilMidThinness: 0.12,     // grosor relativo del centro cuando está al máximo de estiramiento
+  tendrilSag: 0.22,             // cuánto cuelga el hilo cuando está flojo
+  tendrilColor: 0xb3000f,       // rojo brillante/oscuro viscoso
+  tendrilBreakDrops: 4,         // gotas al romperse
+
+  // ---------- Háptica ----------
+  hapticHitIntensity: 1.0, hapticHitMs: 90,
+  hapticPushIntensity: 0.35, hapticPushMs: 30,
+  hapticPushSpeed: 3.0,         // m/s de empuje a partir de los que vibra
+
+  // ---------- Red ----------
+  netSendRate: 20,              // estados por segundo enviados
+  netLerpSpeed: 12,             // suavizado de jugadores remotos (más alto = más rápido)
+  roomPrefix: 'slaptagxr-',     // prefijo de los IDs de PeerJS (cámbialo para tu propio juego)
+
+  // ---------- Varios ----------
+  sound: true,                  // sonido sintetizado de "slap"
+};
+
+/* ============================================================================
+   RENDERER / ESCENA
+   ========================================================================== */
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.xr.enabled = true;
+document.body.appendChild(renderer.domElement);
+
+/* ============================================================================
+   BOTÓN WEBXR con diagnóstico (sustituye a VRButton, que sólo decía
+   "VR NOT SUPPORTED" sin explicar por qué)
+   ========================================================================== */
+const xrBtn = document.getElementById('xrBtn');
+const xrMsg = document.getElementById('xrMsg');
+const inIframe = (() => { try { return window.self !== window.top; } catch (_) { return true; } })();
+const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+const isQuestLike = /OculusBrowser|Quest|Pico|Wolvic/i.test(navigator.userAgent);
+const FRAME_MSG = 'Esta vista está dentro de un marco que bloquea WebXR. Abre el juego desde tu propia URL HTTPS (por ejemplo GitHub Pages) en el navegador del visor.';
+let xrSession = null;
+
+function xrUnavailable(label, msg) {
+  xrBtn.disabled = true;
+  xrBtn.textContent = label;
+  xrMsg.textContent = msg + ' Mientras tanto puedes jugar en modo escritorio.';
+}
+
+async function setupXRButton() {
+  if (!window.isSecureContext) {
+    return xrUnavailable('VR necesita HTTPS', 'WebXR sólo funciona en páginas https:// (o localhost). GitHub Pages ya usa HTTPS.');
+  }
+  // En móviles sin WebXR nativo (p. ej. iPhone/Safari) activamos el polyfill (modo Cardboard: sólo mirar, sin mandos)
+  if (!navigator.xr && isMobile && typeof window.WebXRPolyfill === 'function') {
+    try { new window.WebXRPolyfill(); } catch (e) { console.warn('Polyfill WebXR', e); }
+  }
+  if (!navigator.xr) {
+    return xrUnavailable('Navegador sin WebXR', inIframe ? FRAME_MSG :
+      'Este navegador no tiene WebXR. Usa Meta Quest Browser, Pico Browser o Wolvic en el visor, o Chrome/Edge en PC con un visor conectado (Quest Link, Air Link o SteamVR).');
+  }
+  let supported = false;
+  try {
+    supported = await navigator.xr.isSessionSupported('immersive-vr');
+  } catch (e) {
+    return xrUnavailable('WebXR bloqueado', e && e.name === 'SecurityError' ? FRAME_MSG : 'Error al comprobar WebXR: ' + (e?.message || e));
+  }
+  if (!supported) {
+    return xrUnavailable('No se detecta visor VR', inIframe ? FRAME_MSG :
+      (isQuestLike ? 'El navegador del visor no ofrece VR en esta página. Recarga la página o reinicia el navegador del visor.'
+                   : 'Tu navegador tiene WebXR pero no encuentra ningún visor. Abre la página en el navegador del visor o conecta uno al PC (Quest Link / SteamVR) y recarga.'));
+  }
+  xrBtn.disabled = false;
+  xrBtn.textContent = 'ENTRAR EN VR';
+  xrMsg.textContent = isMobile && !isQuestLike ? 'Modo móvil: podrás mirar alrededor; la locomoción con las manos necesita mandos VR.' : '';
+}
+
+async function toggleXR() {
+  ensureAudio();
+  if (xrSession) { try { await xrSession.end(); } catch (_) {} return; }
+  let session = null;
+  try {
+    session = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor', 'bounded-floor'] });
+    renderer.xr.setReferenceSpaceType('local-floor');
+    await renderer.xr.setSession(session);
+    xrSession = session;
+    xrBtn.textContent = 'SALIR DE VR';
+    xrMsg.textContent = '';
+    session.addEventListener('end', () => { xrSession = null; xrBtn.textContent = 'ENTRAR EN VR'; });
+  } catch (e) {
+    if (session) { try { await session.end(); } catch (_) {} }
+    xrSession = null;
+    xrBtn.textContent = 'ENTRAR EN VR';
+    xrMsg.textContent = 'No se pudo iniciar VR: ' + (e?.message || e?.name || e) +
+      (e?.name === 'SecurityError' ? ' — ' + FRAME_MSG : '');
+  }
+}
+xrBtn.addEventListener('click', toggleXR);
+navigator.xr?.addEventListener?.('devicechange', setupXRButton); // visor conectado/desconectado
+setupXRButton();
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x9cc9ef);
+scene.fog = new THREE.Fog(0x9cc9ef, 25, 70);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x3d5a2a, 1.4));
+const sun = new THREE.DirectionalLight(0xffffff, 1.6);
+sun.position.set(5, 10, 3);
+scene.add(sun);
+
+const camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.03, 120);
+const rig = new THREE.Group();          // el "cuerpo" del jugador; sus pies están en rig.position
+rig.position.set(0, 0, 2.5);
+rig.add(camera);
+camera.position.set(0, 1.6, 0);          // altura en modo escritorio (en VR la pone el visor)
+scene.add(rig);
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+/* ============================================================================
+   MAPA: suelo + plataformas con colisión AABB
+   ========================================================================== */
+const floor = new THREE.Mesh(
+  new THREE.PlaneGeometry(60, 60),
+  new THREE.MeshStandardMaterial({ color: 0x5b8f3e, roughness: 1 })
+);
+floor.rotation.x = -Math.PI / 2;
+scene.add(floor);
+const grid = new THREE.GridHelper(60, 60, 0x2f5a22, 0x4a7d35);
+grid.position.y = 0.001;
+scene.add(grid);
+
+const BOXES = [
+  { pos: [3, 0.6, -2],    size: [2, 1.2, 2],     color: 0x8d6e63 },
+  { pos: [-3.5, 1, -4],   size: [2.5, 2, 2.5],   color: 0x6d4c41 },
+  { pos: [0, 1.75, -8],   size: [5, 3.5, 1.5],   color: 0x795548 },
+  { pos: [5.5, 2.5, -6.5],size: [1.5, 5, 1.5],   color: 0x5d4037 },
+  { pos: [-5, 0.4, 1.5],  size: [3, 0.8, 3],     color: 0xa1887f },
+];
+const colliders = []; // THREE.Box3[]
+for (const b of BOXES) {
+  const m = new THREE.Mesh(
+    new THREE.BoxGeometry(...b.size),
+    new THREE.MeshStandardMaterial({ color: b.color, roughness: 0.9 })
+  );
+  m.position.fromArray(b.pos);
+  m.add(new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry), new THREE.LineBasicMaterial({ color: 0x3e2723 })));
+  scene.add(m);
+  colliders.push(new THREE.Box3().setFromObject(m));
+}
+
+/* ---------- Colisión esfera vs mundo (suelo infinito + cajas AABB) ----------
+   Devuelve la penetración más profunda (>0 = atravesando, <0 = distancia libre)
+   y escribe en outNormal la normal de empuje hacia fuera. */
+const _scp = new THREE.Vector3(), _sdf = new THREE.Vector3();
+function sphereContact(c, r, outNormal) {
+  let best = r - c.y; // suelo en y = 0
+  outNormal.set(0, 1, 0);
+  for (const b of colliders) {
+    _scp.copy(c).clamp(b.min, b.max);
+    _sdf.subVectors(c, _scp);
+    const dist = _sdf.length();
+    if (dist > 1e-6) {
+      const depth = r - dist;
+      if (depth > best) { best = depth; outNormal.copy(_sdf).divideScalar(dist); }
+    } else {
+      // centro dentro de la caja: salir por la cara más cercana
+      let m = c.x - b.min.x, nx = -1, ny = 0, nz = 0;
+      if (b.max.x - c.x < m) { m = b.max.x - c.x; nx = 1; ny = 0; nz = 0; }
+      if (c.y - b.min.y < m) { m = c.y - b.min.y; nx = 0; ny = -1; nz = 0; }
+      if (b.max.y - c.y < m) { m = b.max.y - c.y; nx = 0; ny = 1; nz = 0; }
+      if (c.z - b.min.z < m) { m = c.z - b.min.z; nx = 0; ny = 0; nz = -1; }
+      if (b.max.z - c.z < m) { m = b.max.z - c.z; nx = 0; ny = 0; nz = 1; }
+      const depth = r + m;
+      if (depth > best) { best = depth; outNormal.set(nx, ny, nz); }
+    }
+  }
+  return best;
+}
+// Empuja la esfera fuera del mundo (modifica c). outPush = desplazamiento total.
+const _pn = new THREE.Vector3();
+function pushOutSphere(c, r, outPush, outNormal) {
+  outPush.set(0, 0, 0);
+  let hit = false;
+  for (let i = 0; i < 3; i++) {
+    const depth = sphereContact(c, r, _pn);
+    if (depth <= 0) break;
+    c.addScaledVector(_pn, depth);
+    outPush.addScaledVector(_pn, depth);
+    outNormal.copy(_pn);
+    hit = true;
+  }
+  return hit;
+}
+
+/* ============================================================================
+   UTILIDADES
+   ========================================================================== */
+const UP = new THREE.Vector3(0, 1, 0);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+function mulberry32(a) { // RNG con semilla → ambos jugadores ven efectos casi idénticos
+  return function () {
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+function randUnit(rng, out) {
+  const u = rng() * 2 - 1, th = rng() * Math.PI * 2, s = Math.sqrt(1 - u * u);
+  return out.set(s * Math.cos(th), u, s * Math.sin(th));
+}
+const r3 = v => [Math.round(v.x * 1000) / 1000, Math.round(v.y * 1000) / 1000, Math.round(v.z * 1000) / 1000];
+const isNumArr = (a, n) => Array.isArray(a) && a.length === n && a.every(Number.isFinite);
+let elapsed = 0; // segundos desde el inicio
+
+/* ============================================================================
+   AVATARES (geometrías compartidas)
+   ========================================================================== */
+const GEO = {
+  head: new THREE.BoxGeometry(0.28, 0.28, 0.28),
+  eye: new THREE.BoxGeometry(0.06, 0.06, 0.02),
+  pupil: new THREE.BoxGeometry(0.03, 0.03, 0.01),
+  torso: new THREE.CapsuleGeometry(0.17, 0.4, 4, 12),
+  hand: new THREE.SphereGeometry(CONFIG.handRadius, 16, 12),
+};
+const MAT_EYE = new THREE.MeshBasicMaterial({ color: 0xffffff });
+const MAT_PUPIL = new THREE.MeshBasicMaterial({ color: 0x111111 });
+function makeHead(material) {
+  const g = new THREE.Group();
+  g.add(new THREE.Mesh(GEO.head, material));
+  for (const sx of [-0.065, 0.065]) {
+    const e = new THREE.Mesh(GEO.eye, MAT_EYE); e.position.set(sx, 0.03, -0.142); g.add(e);
+    const p = new THREE.Mesh(GEO.pupil, MAT_PUPIL); p.position.set(sx, 0.03, -0.152); g.add(p);
+  }
+  return g;
+}
+const myColor = new THREE.Color().setHSL(Math.random(), 0.65, 0.55).getHex();
+
+/* ============================================================================
+   JUGADOR LOCAL: manos, controles XR, modo escritorio
+   ========================================================================== */
+const handLocal = [new THREE.Vector3(-0.22, 1.25, -0.3), new THREE.Vector3(0.22, 1.25, -0.3)]; // 0 = izq, 1 = der (espacio del rig)
+const handWorld = [new THREE.Vector3(), new THREE.Vector3()];
+const prevHandWorld = [new THREE.Vector3(), new THREE.Vector3()];
+const handVel = [new THREE.Vector3(), new THREE.Vector3()];
+const myHandMat = new THREE.MeshStandardMaterial({ color: myColor, roughness: 0.5, emissive: myColor, emissiveIntensity: 0.15 });
+const handMeshes = [new THREE.Mesh(GEO.hand, myHandMat), new THREE.Mesh(GEO.hand, myHandMat)];
+handMeshes.forEach(m => rig.add(m));
+
+// Controles WebXR: usamos el "grip space" para la posición de la mano
+const gripForHand = [null, null];
+const inputSourceForHand = [null, null];
+for (let i = 0; i < 2; i++) {
+  const grip = renderer.xr.getControllerGrip(i);
+  rig.add(grip);
+  grip.addEventListener('connected', (e) => {
+    const idx = e.data.handedness === 'left' ? 0 : 1;
+    gripForHand[idx] = grip; inputSourceForHand[idx] = e.data;
+  });
+  grip.addEventListener('disconnected', () => {
+    for (let k = 0; k < 2; k++) if (gripForHand[k] === grip) { gripForHand[k] = null; inputSourceForHand[k] = null; }
+  });
+}
+
+// --- Háptica ---
+function haptic(i, intensity, ms) {
+  try {
+    const gp = inputSourceForHand[i]?.gamepad;
+    if (!gp) return;
+    const act = gp.hapticActuators?.[0];
+    if (act?.pulse) { const p = act.pulse(clamp(intensity, 0, 1), ms); p?.catch?.(() => {}); }
+    else if (gp.vibrationActuator?.playEffect) {
+      gp.vibrationActuator.playEffect('dual-rumble', { duration: ms, strongMagnitude: intensity, weakMagnitude: intensity }).catch(() => {});
+    }
+  } catch (_) { /* algunos navegadores no soportan háptica */ }
+}
+
+// --- Modo escritorio (sólo para probar sin visor) ---
+const keys = {};
+let yaw = 0, pitch = 0;
+const punchT = [-1, -1];            // tiempo transcurrido del golpe (-1 = inactivo)
+const PUNCH_DUR = 0.22, PUNCH_REACH = 0.6;
+window.addEventListener('keydown', e => {
+  if (document.activeElement?.tagName === 'INPUT') return;
+  keys[e.code] = true;
+  if (e.code === 'KeyF') startPunch(1);
+  if (e.code === 'KeyQ') startPunch(0);
+  if (e.code === 'Space') e.preventDefault();
+});
+window.addEventListener('keyup', e => { keys[e.code] = false; });
+renderer.domElement.addEventListener('click', () => {
+  ensureAudio();
+  if (!renderer.xr.isPresenting && document.pointerLockElement !== renderer.domElement) renderer.domElement.requestPointerLock?.();
+});
+renderer.domElement.addEventListener('contextmenu', e => e.preventDefault());
+document.addEventListener('mousemove', e => {
+  if (document.pointerLockElement !== renderer.domElement) return;
+  yaw -= e.movementX * 0.0025;
+  pitch = clamp(pitch - e.movementY * 0.0025, -1.45, 1.45);
+});
+document.addEventListener('mousedown', e => {
+  if (document.pointerLockElement !== renderer.domElement) return;
+  if (e.button === 0) startPunch(1);
+  if (e.button === 2) startPunch(0);
+});
+function startPunch(i) { if (!renderer.xr.isPresenting && punchT[i] < 0) punchT[i] = 0; }
+
+const _deskOff = new THREE.Vector3(), _euler = new THREE.Euler(0, 0, 0, 'YXZ');
+function updateDesktopPose(dt) {
+  _euler.set(pitch, yaw, 0);
+  camera.quaternion.setFromEuler(_euler);
+  for (let i = 0; i < 2; i++) {
+    let reach = 0;
+    if (punchT[i] >= 0) {
+      punchT[i] += dt;
+      reach = Math.sin(Math.PI * clamp(punchT[i] / PUNCH_DUR, 0, 1)) * PUNCH_REACH;
+      if (punchT[i] >= PUNCH_DUR) punchT[i] = -1;
+    }
+    _deskOff.set(i === 0 ? -0.22 : 0.22, -0.3, -0.3 - reach).applyQuaternion(camera.quaternion);
+    handLocal[i].copy(camera.position).add(_deskOff);
+  }
+}
+
+renderer.xr.addEventListener('sessionstart', () => {
+  ensureAudio();
+  if (document.pointerLockElement) document.exitPointerLock();
+});
+renderer.xr.addEventListener('sessionend', () => {
+  camera.position.set(0, 1.6, 0);
+});
+
+function updateXRHands() {
+  for (let i = 0; i < 2; i++) {
+    if (gripForHand[i]) handLocal[i].copy(gripForHand[i].position);
+    else handLocal[i].set(camera.position.x + (i === 0 ? -0.25 : 0.25), camera.position.y - 0.45, camera.position.z - 0.2);
+  }
+}
+
+/* ============================================================================
+   LOCOMOCIÓN ESTILO GORILLA TAG
+   - Si una mano toca/atraviesa una superficie, la mano queda "anclada" y el
+     rig se mueve en dirección opuesta al movimiento de la mano.
+   - Al soltar: velocidad = promedio de los últimos N frames × multiplicador,
+     limitada a maxSpeed, y a partir de ahí actúa la gravedad.
+   ========================================================================== */
+const loco = {
+  vel: new THREE.Vector3(),
+  touching: [false, false],
+  anchors: [new THREE.Vector3(), new THREE.Vector3()],
+  hist: Array.from({ length: CONFIG.velocityHistoryFrames }, () => new THREE.Vector3()),
+  histCount: 0, histIdx: 0,
+  grounded: false,
+  lastPushHaptic: [0, 0],
+};
+const _start = new THREE.Vector3(), _corr = new THREE.Vector3(), _target = new THREE.Vector3();
+const _tn = new THREE.Vector3(), _tc = new THREE.Vector3(), _push = new THREE.Vector3(), _tv = new THREE.Vector3();
+const _wish = new THREE.Vector3(), _feet = new THREE.Vector3(), _headP = new THREE.Vector3(), _bn = new THREE.Vector3();
+
+function updateLocomotion(dt) {
+  _start.copy(rig.position);
+  const wasTouching = loco.touching[0] || loco.touching[1];
+
+  // 1) Movimiento libre (gravedad) si ninguna mano está anclada
+  if (!wasTouching) {
+    loco.vel.y -= CONFIG.gravity * dt;
+    if (loco.grounded) {
+      const f = Math.exp(-CONFIG.groundFriction * dt);
+      loco.vel.x *= f; loco.vel.z *= f;
+    }
+    if (!renderer.xr.isPresenting) applyDesktopWalk(dt);
+    rig.position.addScaledVector(loco.vel, dt);
+  }
+
+  // 2) Manos: anclaje / nuevo contacto
+  _corr.set(0, 0, 0);
+  let n = 0, stuck = false;
+  const nowTouch = [false, false];
+  for (let i = 0; i < 2; i++) {
+    _target.copy(rig.position).add(handLocal[i]);
+    const depth = sphereContact(_target, CONFIG.handRadius, _tn);
+    if (loco.touching[i] && depth > -CONFIG.handStickSlop) {
+      // La mano sigue sobre la superficie: el rig se mueve para que la mano vuelva al ancla
+      _corr.add(_tc.subVectors(loco.anchors[i], _target));
+      n++; stuck = true; nowTouch[i] = true;
+    } else if (depth > 0) {
+      // Contacto nuevo: sacar la mano de la superficie empujando el rig
+      pushOutSphere(_target, CONFIG.handRadius, _push, _tn);
+      _corr.add(_push); n++; nowTouch[i] = true;
+      loco.anchors[i].copy(_target);
+      const sp = handVel[i].length();
+      if (sp > CONFIG.hapticPushSpeed) haptic(i, CONFIG.hapticPushIntensity * sp / CONFIG.hapticPushSpeed, CONFIG.hapticPushMs);
+    }
+  }
+  if (n) {
+    _corr.divideScalar(n);
+    const L = _corr.length();
+    if (L > CONFIG.maxCorrectionPerFrame) _corr.multiplyScalar(CONFIG.maxCorrectionPerFrame / L);
+    rig.position.add(_corr);
+  }
+
+  // 3) Colisión del cuerpo (pies + cabeza)
+  resolveBody();
+
+  // 4) Historial de velocidad / impulso al soltar
+  const anyNow = nowTouch[0] || nowTouch[1];
+  const N = CONFIG.velocityHistoryFrames;
+  if (anyNow) {
+    if (!wasTouching) loco.histCount = 0;
+    loco.vel.set(0, 0, 0);
+    if (stuck) {
+      _tv.subVectors(rig.position, _start).divideScalar(dt);
+      loco.hist[loco.histIdx].copy(_tv);
+      loco.histIdx = (loco.histIdx + 1) % N;
+      loco.histCount = Math.min(N, loco.histCount + 1);
+      const sp = _tv.length();
+      for (let i = 0; i < 2; i++) {
+        if (nowTouch[i] && sp > CONFIG.hapticPushSpeed && elapsed - loco.lastPushHaptic[i] > 0.1) {
+          haptic(i, CONFIG.hapticPushIntensity * Math.min(1.5, sp / CONFIG.hapticPushSpeed), CONFIG.hapticPushMs);
+          loco.lastPushHaptic[i] = elapsed;
+        }
+      }
+    }
+  } else if (wasTouching) {
+    if (loco.histCount > 0) {
+      loco.vel.set(0, 0, 0);
+      for (let k = 0; k < loco.histCount; k++) loco.vel.add(loco.hist[k]);
+      loco.vel.divideScalar(loco.histCount).multiplyScalar(CONFIG.jumpMultiplier);
+      if (loco.vel.length() > CONFIG.maxSpeed) loco.vel.setLength(CONFIG.maxSpeed);
+    }
+    loco.histCount = 0;
+  }
+  loco.touching[0] = nowTouch[0];
+  loco.touching[1] = nowTouch[1];
+
+  if (rig.position.y < -30) { rig.position.set(0, 0, 2.5); loco.vel.set(0, 0, 0); }
+}
+
+function resolveBody() {
+  loco.grounded = false;
+  _feet.set(rig.position.x + camera.position.x, rig.position.y + CONFIG.bodyRadius, rig.position.z + camera.position.z);
+  if (pushOutSphere(_feet, CONFIG.bodyRadius, _push, _bn)) { rig.position.add(_push); onBodyContact(_bn); }
+  _headP.copy(rig.position).add(camera.position);
+  if (pushOutSphere(_headP, CONFIG.headRadius, _push, _bn)) { rig.position.add(_push); onBodyContact(_bn); }
+}
+function onBodyContact(nrm) {
+  if (nrm.y > 0.6) loco.grounded = true;
+  const vn = loco.vel.dot(nrm);
+  if (vn < 0) loco.vel.addScaledVector(nrm, -vn);
+}
+function applyDesktopWalk(dt) {
+  const f = (keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0);
+  const s = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0);
+  _wish.set(s, 0, -f);
+  const has = _wish.lengthSq() > 0;
+  if (has) _wish.normalize().applyAxisAngle(UP, yaw);
+  if (loco.grounded) {
+    if (has) { loco.vel.x = _wish.x * CONFIG.desktopWalkSpeed; loco.vel.z = _wish.z * CONFIG.desktopWalkSpeed; }
+    if (keys.Space) loco.vel.y = CONFIG.desktopJump;
+  } else if (has) {
+    loco.vel.x += _wish.x * 6 * dt; loco.vel.z += _wish.z * 6 * dt;
+  }
+}
+
+/* ============================================================================
+   JUGADORES REMOTOS (y muñeco de prueba)
+   ========================================================================== */
+const remotes = new Map(); // id -> RemotePlayer
+const _eu = new THREE.Euler(0, 0, 0, 'YXZ');
+class RemotePlayer {
+  constructor(id, color) {
+    this.id = id;
+    this.mat = new THREE.MeshStandardMaterial({ color, roughness: 0.6 });
+    this.color = color;
+    this.group = new THREE.Group();
+    this.head = makeHead(this.mat);
+    this.torso = new THREE.Mesh(GEO.torso, this.mat);
+    this.hands = [new THREE.Mesh(GEO.hand, this.mat), new THREE.Mesh(GEO.hand, this.mat)];
+    this.group.add(this.head, this.torso, ...this.hands);
+    scene.add(this.group);
+    this.target = { head: new THREE.Vector3(0, 1.6, 0), quat: new THREE.Quaternion(), hands: [new THREE.Vector3(), new THREE.Vector3()] };
+    this.cur = { head: new THREE.Vector3(0, 1.6, 0), quat: new THREE.Quaternion(), hands: [new THREE.Vector3(), new THREE.Vector3()] };
+    this.hasState = false;
+    this.lastSeen = elapsed;
+    this.brokenUntil = 0;
+    this.group.visible = false; // hasta recibir el primer estado
+  }
+  setColor(c) { if (Number.isFinite(c) && c !== this.color) { this.color = c; this.mat.color.setHex(c); } }
+  setState(m) {
+    if (!isNumArr(m.h, 3) || !isNumArr(m.q, 4) || !isNumArr(m.l, 3) || !isNumArr(m.r, 3)) return;
+    this.target.head.fromArray(m.h);
+    this.target.quat.fromArray(m.q).normalize();
+    this.target.hands[0].fromArray(m.l);
+    this.target.hands[1].fromArray(m.r);
+    this.setColor(m.c);
+    this.lastSeen = elapsed;
+    if (!this.hasState) { // primer estado: sin interpolar
+      this.hasState = true;
+      this.cur.head.copy(this.target.head); this.cur.quat.copy(this.target.quat);
+      this.cur.hands[0].copy(this.target.hands[0]); this.cur.hands[1].copy(this.target.hands[1]);
+      if (!this.brokenUntil) this.group.visible = true;
+    }
+  }
+  update(dt) {
+    // Interpolación (lerp/slerp) independiente del framerate
+    const a = 1 - Math.exp(-CONFIG.netLerpSpeed * dt);
+    this.cur.head.lerp(this.target.head, a);
+    this.cur.quat.slerp(this.target.quat, a);
+    this.cur.hands[0].lerp(this.target.hands[0], a);
+    this.cur.hands[1].lerp(this.target.hands[1], a);
+    this.head.position.copy(this.cur.head);
+    this.head.quaternion.copy(this.cur.quat);
+    _eu.setFromQuaternion(this.cur.quat);
+    this.torso.position.set(this.cur.head.x, this.cur.head.y - 0.55, this.cur.head.z);
+    this.torso.rotation.set(0, _eu.y, 0);
+    this.hands[0].position.copy(this.cur.hands[0]);
+    this.hands[1].position.copy(this.cur.hands[1]);
+    if (this.brokenUntil && elapsed > this.brokenUntil) {
+      this.brokenUntil = 0;
+      this.group.visible = this.hasState;
+    }
+  }
+  dispose() { scene.remove(this.group); this.mat.dispose(); }
+}
+function getOrCreateRemote(id, color) {
+  let p = remotes.get(id);
+  if (!p) { p = new RemotePlayer(id, Number.isFinite(color) ? color : 0xcccccc); remotes.set(id, p); }
+  return p;
+}
+function removeRemote(id) { const p = remotes.get(id); if (p) { p.dispose(); remotes.delete(id); } }
+
+// Muñeco de prueba local (para probar golpes sin otro jugador)
+function updateDummy() {
+  const d = remotes.get('dummy');
+  if (!d) return;
+  const t = elapsed;
+  d.setState({
+    h: [0, 1.55 + Math.sin(t * 2) * 0.04, 0],
+    q: new THREE.Quaternion().setFromEuler(new THREE.Euler(0, Math.PI + Math.sin(t * 0.7) * 0.4, 0)).toArray(),
+    l: [-0.32, 1.05 + Math.sin(t * 3) * 0.1, Math.cos(t * 3) * 0.12],
+    r: [0.32, 1.05 + Math.cos(t * 3) * 0.1, Math.sin(t * 3) * 0.12],
+    c: 0xffb300,
+  });
+}
+
+/* ============================================================================
+   PARTÍCULAS (InstancedMesh) + MANCHAS (decals)
+   ========================================================================== */
+const P = {
+  mesh: new THREE.InstancedMesh(
+    new THREE.SphereGeometry(1, 8, 6),
+    new THREE.MeshStandardMaterial({ color: CONFIG.particleColor, roughness: 0.3 }),
+    CONFIG.particleMax
+  ),
+  pos: [], vel: [], life: new Float32Array(CONFIG.particleMax), size: new Float32Array(CONFIG.particleMax),
+  decal: new Uint8Array(CONFIG.particleMax), next: 0,
+};
+P.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+P.mesh.frustumCulled = false;
+scene.add(P.mesh);
+const _m4 = new THREE.Matrix4(), _q0 = new THREE.Quaternion(), _sc = new THREE.Vector3();
+for (let i = 0; i < CONFIG.particleMax; i++) {
+  P.pos.push(new THREE.Vector3()); P.vel.push(new THREE.Vector3());
+  P.mesh.setMatrixAt(i, _m4.makeScale(0, 0, 0));
+}
+
+const _ru = new THREE.Vector3();
+function spawnBlood(point, dir, count, strength, rng) {
+  for (let k = 0; k < count; k++) {
+    const i = P.next; P.next = (P.next + 1) % CONFIG.particleMax;
+    P.pos[i].copy(point).addScaledVector(randUnit(rng, _ru), 0.04);
+    const sp = CONFIG.particleSpeed * strength * (0.4 + rng() * 0.7);
+    P.vel[i].copy(dir).multiplyScalar(sp)
+      .addScaledVector(randUnit(rng, _ru), CONFIG.particleSpeed * CONFIG.particleSpread * (0.3 + rng()))
+      .addScaledVector(UP, 0.5 + rng() * 1.8);
+    P.size[i] = 0.012 + rng() * 0.02;
+    P.life[i] = CONFIG.particleLifetime * (0.7 + rng() * 0.3);
+    P.decal[i] = 0;
+  }
+}
+
+const decals = [];
+const decalGeo = new THREE.CircleGeometry(1, 20);
+const _zAxis = new THREE.Vector3(0, 0, 1), _dq = new THREE.Quaternion(), _spin = new THREE.Quaternion();
+function spawnDecal(point, normal, size) {
+  if (decals.length >= CONFIG.decalMax) removeDecal(0);
+  const mat = new THREE.MeshBasicMaterial({
+    color: CONFIG.particleColor, transparent: true, opacity: 0.92, depthWrite: false,
+    polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, side: THREE.DoubleSide,
+  });
+  const m = new THREE.Mesh(decalGeo, mat);
+  m.position.copy(point).addScaledVector(normal, 0.003 + Math.random() * 0.002);
+  _dq.setFromUnitVectors(_zAxis, normal);
+  _spin.setFromAxisAngle(_zAxis, Math.random() * Math.PI * 2);
+  m.quaternion.copy(_dq).multiply(_spin);
+  const s = size * (2.5 + Math.random() * 2.5);
+  m.userData = { age: 0, sx: s * (1 + Math.random() * 0.5), sy: s };
+  m.scale.set(0.01, 0.01, 1);
+  m.renderOrder = 1;
+  scene.add(m);
+  decals.push(m);
+}
+function removeDecal(idx) {
+  const m = decals[idx];
+  scene.remove(m); m.material.dispose();
+  decals.splice(idx, 1);
+}
+
+const _pnrm = new THREE.Vector3(), _ptmp = new THREE.Vector3();
+function updateParticles(dt) {
+  for (let i = 0; i < CONFIG.particleMax; i++) {
+    if (P.life[i] <= 0) continue;
+    P.life[i] -= dt;
+    if (P.life[i] <= 0) { P.mesh.setMatrixAt(i, _m4.makeScale(0, 0, 0)); continue; }
+    const p = P.pos[i], v = P.vel[i], r = P.size[i];
+    v.y -= CONFIG.gravity * dt;
+    p.addScaledVector(v, dt);
+    const depth = sphereContact(p, r, _pnrm);
+    if (depth > 0) {
+      p.addScaledVector(_pnrm, depth);
+      const vn = v.dot(_pnrm);
+      if (vn < 0) v.addScaledVector(_pnrm, -(1 + CONFIG.particleBounce) * vn);
+      v.multiplyScalar(0.7); // fricción
+      if (!P.decal[i]) { // primer contacto → mancha
+        P.decal[i] = 1;
+        spawnDecal(_ptmp.copy(p).addScaledVector(_pnrm, -r), _pnrm, r);
+      }
+    }
+    const s = r * Math.min(1, P.life[i] / 0.3);
+    _m4.compose(p, _q0, _sc.set(s, s, s));
+    P.mesh.setMatrixAt(i, _m4);
+  }
+  P.mesh.instanceMatrix.needsUpdate = true;
+
+  for (let k = decals.length - 1; k >= 0; k--) {
+    const m = decals[k], u = m.userData;
+    u.age += dt;
+    const grow = Math.min(1, u.age / 0.12); // "splat"
+    m.scale.set(u.sx * grow, u.sy * grow, 1);
+    if (u.age > CONFIG.decalLifetime) {
+      const t = (u.age - CONFIG.decalLifetime) / CONFIG.decalFade;
+      if (t >= 1) { removeDecal(k); continue; }
+      m.material.opacity = 0.92 * (1 - t);
+    }
+  }
+}
+
+/* ============================================================================
+   RIG ROMPIBLE: piezas que salen volando
+   ========================================================================== */
+const pieces = [];
+const _pv = new THREE.Vector3(), _pq = new THREE.Quaternion(), _pax = new THREE.Vector3();
+function makePiece(obj, radius, vel, angVel, until, mat) {
+  scene.add(obj);
+  const p = { obj, radius, vel, angVel, until, mat, dead: false };
+  pieces.push(p);
+  return p;
+}
+function updatePieces(dt) {
+  for (let k = pieces.length - 1; k >= 0; k--) {
+    const p = pieces[k];
+    if (elapsed > p.until) {
+      p.dead = true; scene.remove(p.obj);
+      if (p.mat && !pieces.some(o => o !== p && o.mat === p.mat && !o.dead)) p.mat.dispose();
+      pieces.splice(k, 1); continue;
+    }
+    p.vel.y -= CONFIG.gravity * dt;
+    p.obj.position.addScaledVector(p.vel, dt);
+    const depth = sphereContact(p.obj.position, p.radius, _pnrm);
+    if (depth > 0) {
+      p.obj.position.addScaledVector(_pnrm, depth);
+      const vn = p.vel.dot(_pnrm);
+      if (vn < 0) p.vel.addScaledVector(_pnrm, -(1 + CONFIG.pieceBounce) * vn);
+      p.vel.multiplyScalar(0.85);
+      p.angVel.multiplyScalar(0.9);
+    }
+    const w = p.angVel.length();
+    if (w > 1e-4) {
+      _pq.setFromAxisAngle(_pax.copy(p.angVel).divideScalar(w), w * dt);
+      p.obj.quaternion.premultiply(_pq);
+    }
+    // encoger al final
+    const left = p.until - elapsed;
+    if (left < 0.25) p.obj.scale.setScalar(Math.max(0.01, left / 0.25));
+  }
+}
+
+/* ============================================================================
+   HILOS ELÁSTICOS (tendrils / cheese pull)
+   Geometría tubular propia (curva Bezier cuadrática) reconstruida cada frame,
+   con radio variable: se adelgaza en el centro según el estiramiento.
+   ========================================================================== */
+const T_SEG = 20, T_RAD = 6;
+const tendrilMat = new THREE.MeshStandardMaterial({
+  color: CONFIG.tendrilColor, roughness: 0.18, metalness: 0.05,
+  emissive: CONFIG.tendrilColor, emissiveIntensity: 0.25, side: THREE.DoubleSide,
+});
+const tendrilIndex = [];
+for (let s = 0; s < T_SEG; s++) for (let r = 0; r < T_RAD; r++) {
+  const a = s * T_RAD + r, b = s * T_RAD + (r + 1) % T_RAD, c = (s + 1) * T_RAD + r, d = (s + 1) * T_RAD + (r + 1) % T_RAD;
+  tendrilIndex.push(a, c, b, b, c, d);
+}
+const tendrils = [];
+// Un extremo es { get(out) -> Vector3, alive() -> bool }
+function pieceEndpoint(piece, offset) {
+  return { get: out => out.copy(offset).applyQuaternion(piece.obj.quaternion).add(piece.obj.position), alive: () => !piece.dead };
+}
+const _A = new THREE.Vector3(), _B = new THREE.Vector3(), _C = new THREE.Vector3(), _M = new THREE.Vector3();
+const _P = new THREE.Vector3(), _D = new THREE.Vector3(), _N = new THREE.Vector3(), _Bn = new THREE.Vector3(), _ref = new THREE.Vector3();
+class Tendril {
+  constructor(a, b, rng) {
+    this.a = a; this.b = b;
+    this.geo = new THREE.BufferGeometry();
+    this.geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array((T_SEG + 1) * T_RAD * 3), 3));
+    this.geo.setIndex(tendrilIndex);
+    this.mesh = new THREE.Mesh(this.geo, tendrilMat);
+    this.mesh.frustumCulled = false;
+    scene.add(this.mesh);
+    a.get(_A); b.get(_B);
+    this.rest = Math.max(0.06, _A.distanceTo(_B));
+    this.phase = rng() * 10;
+    this.r0 = CONFIG.tendrilRadius * (0.6 + rng() * 0.8);
+    this.alive = true;
+    this.update(0);
+  }
+  update(dt) {
+    if (!this.alive) return;
+    this.a.get(_A); this.b.get(_B);
+    const dist = _A.distanceTo(_B);
+    if (!this.a.alive() || !this.b.alive() || dist > CONFIG.tendrilMaxStretch) { this.snap(); return; }
+    const span = Math.max(0.01, CONFIG.tendrilMaxStretch - this.rest);
+    const stretch = clamp((dist - this.rest) / span, 0, 1);
+
+    // Punto medio: cuelga por "gravedad" cuando está flojo y tiembla un poco
+    _M.addVectors(_A, _B).multiplyScalar(0.5);
+    const slack = 1 - stretch;
+    _M.y -= CONFIG.tendrilSag * slack * Math.min(1, dist + 0.2);
+    const wob = Math.sin(elapsed * 9 + this.phase) * 0.025 * slack;
+    _M.x += wob; _M.z += Math.cos(elapsed * 7 + this.phase) * 0.02 * slack;
+    // Control de la Bezier cuadrática para que la curva pase por _M
+    _C.copy(_M).multiplyScalar(2).addScaledVector(_A, -0.5).addScaledVector(_B, -0.5);
+
+    const volume = Math.sqrt(this.rest / Math.max(dist, this.rest)); // conserva "volumen": más largo = más fino
+    const base = this.r0 * Math.max(0.3, volume);
+    const pos = this.geo.attributes.position.array;
+    let o = 0;
+    for (let s = 0; s <= T_SEG; s++) {
+      const u = s / T_SEG, om = 1 - u;
+      _P.set(0, 0, 0).addScaledVector(_A, om * om).addScaledVector(_C, 2 * om * u).addScaledVector(_B, u * u);
+      _D.set(0, 0, 0).addScaledVector(_C, 2 * om).addScaledVector(_A, -2 * om).addScaledVector(_B, 2 * u).addScaledVector(_C, -2 * u);
+      if (_D.lengthSq() < 1e-10) _D.set(0, 1, 0); else _D.normalize();
+      _ref.set(Math.abs(_D.y) < 0.95 ? 0 : 1, Math.abs(_D.y) < 0.95 ? 1 : 0, 0);
+      _N.crossVectors(_D, _ref).normalize();
+      _Bn.crossVectors(_D, _N);
+      const sinU = Math.sin(Math.PI * u);
+      const thin = 1 - (1 - CONFIG.tendrilMidThinness) * (0.2 + 0.8 * stretch) * sinU; // adelgaza el centro
+      const bulb = 1 + 0.7 * Math.pow(1 - sinU, 4);                                   // gotas en los extremos
+      const rad = base * thin * bulb;
+      for (let r = 0; r < T_RAD; r++) {
+        const ang = (r / T_RAD) * Math.PI * 2, c = Math.cos(ang) * rad, sn = Math.sin(ang) * rad;
+        pos[o++] = _P.x + _N.x * c + _Bn.x * sn;
+        pos[o++] = _P.y + _N.y * c + _Bn.y * sn;
+        pos[o++] = _P.z + _N.z * c + _Bn.z * sn;
+      }
+    }
+    this.geo.attributes.position.needsUpdate = true;
+    this.geo.computeVertexNormals();
+    this.mid = this.mid || new THREE.Vector3();
+    this.mid.copy(_M);
+  }
+  snap() {
+    this.alive = false;
+    scene.remove(this.mesh);
+    this.geo.dispose();
+    if (this.mid && CONFIG.tendrilBreakDrops > 0) {
+      spawnBlood(this.mid, new THREE.Vector3(0, -1, 0), CONFIG.tendrilBreakDrops, 0.25, Math.random);
+    }
+  }
+}
+function updateTendrils(dt) {
+  for (let k = tendrils.length - 1; k >= 0; k--) {
+    tendrils[k].update(dt);
+    if (!tendrils[k].alive) tendrils.splice(k, 1);
+  }
+}
+
+/* ============================================================================
+   GOLPES: detección, efecto y sincronización
+   ========================================================================== */
+const hitCooldowns = new Map();
+const _cp = new THREE.Vector3(), _segA = new THREE.Vector3(), _segB = new THREE.Vector3(), _hp = new THREE.Vector3(), _hd = new THREE.Vector3();
+function closestOnSegment(p, a, b, out) {
+  _tv.subVectors(b, a);
+  const t = clamp(_tc.subVectors(p, a).dot(_tv) / Math.max(1e-8, _tv.lengthSq()), 0, 1);
+  return out.copy(a).addScaledVector(_tv, t);
+}
+function detectHits() {
+  for (const rp of remotes.values()) {
+    if (!rp.hasState || rp.brokenUntil > elapsed) continue;
+    const head = rp.cur.head;
+    _segA.set(head.x, head.y - 0.35, head.z);
+    _segB.set(head.x, head.y - 0.8, head.z);
+    for (let i = 0; i < 2; i++) {
+      const speed = handVel[i].length();
+      if (speed < CONFIG.hitSpeedThreshold) continue;
+      const key = rp.id + ':' + i;
+      if ((hitCooldowns.get(key) || 0) > elapsed) continue;
+      const h = handWorld[i];
+      let hit = false;
+      if (h.distanceTo(head) < CONFIG.handRadius + 0.17) { _hp.copy(head); hit = true; }
+      else {
+        closestOnSegment(h, _segA, _segB, _cp);
+        if (h.distanceTo(_cp) < CONFIG.handRadius + 0.2) { _hp.copy(_cp); hit = true; }
+      }
+      if (!hit) continue;
+      hitCooldowns.set(key, elapsed + CONFIG.hitCooldown);
+      _hp.lerp(h, 0.5); // punto de impacto entre la mano y el cuerpo
+      _hd.copy(handVel[i]).normalize().addScaledVector(UP, CONFIG.hitUpBias).normalize();
+      const msg = { t: 'hit', a: myId, v: rp.id, ah: i, p: r3(_hp), d: r3(_hd), s: Math.round(speed * 100) / 100, seed: (Math.random() * 2 ** 31) | 0 };
+      applyHit(msg);
+      if (rp.id !== 'dummy') netSend(msg);
+      haptic(i, CONFIG.hapticHitIntensity, CONFIG.hapticHitMs);
+    }
+  }
+}
+
+// Pose actual de cualquier jugador (local o remoto)
+function getPose(id) {
+  if (id === myId) {
+    return {
+      head: new THREE.Vector3().copy(rig.position).add(camera.position),
+      quat: camera.quaternion.clone(),
+      hands: [handWorld[0].clone(), handWorld[1].clone()],
+      color: myColor,
+    };
+  }
+  const rp = remotes.get(id);
+  if (!rp || !rp.hasState) return null;
+  return { head: rp.cur.head.clone(), quat: rp.cur.quat.clone(), hands: [rp.cur.hands[0].clone(), rp.cur.hands[1].clone()], color: rp.color };
+}
+// Extremo de hilo que sigue la mano del atacante
+function attackerHandEndpoint(attackerId, handIdx, fallback) {
+  const fixed = fallback.clone();
+  return {
+    get: out => {
+      if (attackerId === myId) return out.copy(handWorld[handIdx]);
+      const rp = remotes.get(attackerId);
+      return rp ? out.copy(rp.cur.hands[handIdx]) : out.copy(fixed);
+    },
+    alive: () => attackerId === myId || remotes.has(attackerId),
+  };
+}
+
+function applyHit(m) {
+  if (!isNumArr(m.p, 3) || !isNumArr(m.d, 3) || !Number.isFinite(m.s)) return;
+  const rng = mulberry32(m.seed | 0);
+  const point = new THREE.Vector3().fromArray(m.p);
+  const dir = new THREE.Vector3().fromArray(m.d).normalize();
+  const strength = clamp(m.s / CONFIG.hitSpeedThreshold, 1, 3);
+
+  // a + b) partículas con gravedad/rebote → manchas
+  spawnBlood(point, dir, CONFIG.particleCount, strength, rng);
+
+  // c + d) rig rompible + hilos
+  const pose = getPose(m.v);
+  if (pose) shatter(m, pose, point, dir, strength, rng);
+
+  if (m.v === myId) {
+    // Me golpearon: empujón + vibración + aviso
+    loco.touching[0] = loco.touching[1] = false;
+    loco.histCount = 0;
+    loco.vel.addScaledVector(dir, CONFIG.knockback * strength * 0.6).addScaledVector(UP, 1.5);
+    if (loco.vel.length() > CONFIG.maxSpeed) loco.vel.setLength(CONFIG.maxSpeed);
+    haptic(0, CONFIG.hapticHitIntensity, CONFIG.hapticHitMs * 2);
+    haptic(1, CONFIG.hapticHitIntensity, CONFIG.hapticHitMs * 2);
+    hudFlash('¡TE GOLPEARON!');
+  } else if (m.a === myId) {
+    hudFlash('¡GOLPE! x' + strength.toFixed(1));
+  }
+  playSlap(strength);
+}
+
+function shatter(m, pose, point, dir, strength, rng) {
+  const until = elapsed + CONFIG.brokenDuration;
+  const rp = remotes.get(m.v);
+  if (rp) { rp.group.visible = false; rp.brokenUntil = until; }
+
+  const mat = new THREE.MeshStandardMaterial({ color: pose.color, roughness: 0.6 });
+  const launch = () => {
+    const v = dir.clone().multiplyScalar(CONFIG.hitForce * strength * (0.6 + rng() * 0.6));
+    v.addScaledVector(randUnit(rng, _ru), 2.2).addScaledVector(UP, 1.5 + rng() * 2.2);
+    return v;
+  };
+  const spin = () => randUnit(rng, new THREE.Vector3()).multiplyScalar(CONFIG.pieceSpin * (0.3 + rng() * 0.7));
+
+  const headObj = makeHead(mat);
+  headObj.position.copy(pose.head); headObj.quaternion.copy(pose.quat);
+  const torsoObj = new THREE.Mesh(GEO.torso, mat);
+  _eu.setFromQuaternion(pose.quat);
+  torsoObj.position.set(pose.head.x, pose.head.y - 0.55, pose.head.z);
+  torsoObj.rotation.set(0, _eu.y, 0);
+  const lObj = new THREE.Mesh(GEO.hand, mat); lObj.position.copy(pose.hands[0]);
+  const rObj = new THREE.Mesh(GEO.hand, mat); rObj.position.copy(pose.hands[1]);
+
+  const parts = {
+    head: makePiece(headObj, 0.16, launch(), spin(), until, mat),
+    torso: makePiece(torsoObj, 0.2, launch().multiplyScalar(0.7), spin(), until, mat),
+    l: makePiece(lObj, CONFIG.handRadius, launch(), spin(), until, mat),
+    r: makePiece(rObj, CONFIG.handRadius, launch(), spin(), until, mat),
+  };
+
+  // Hilos: entre piezas y desde la mano del atacante (o punto de impacto)
+  const atk = attackerHandEndpoint(m.a, m.ah === 0 ? 0 : 1, point);
+  const off = (r) => randUnit(rng, new THREE.Vector3()).multiplyScalar(r * 0.6);
+  const pairs = [
+    ['torso', 'head'], ['atk', 'head'], ['torso', 'l'], ['torso', 'r'],
+    ['atk', 'torso'], ['head', 'l'], ['torso', 'head'], ['head', 'r'],
+  ];
+  const ep = (name) => name === 'atk' ? atk : pieceEndpoint(parts[name], off(parts[name].radius));
+  const count = CONFIG.tendrilMin + Math.floor(rng() * (CONFIG.tendrilMax - CONFIG.tendrilMin + 1));
+  for (let k = 0; k < count; k++) {
+    const [a, b] = pairs[k % pairs.length];
+    tendrils.push(new Tendril(ep(a), ep(b), rng));
+  }
+}
+
+/* ============================================================================
+   SONIDO "SLAP" sintetizado (sin archivos → sin CORS)
+   ========================================================================== */
+let actx = null;
+function ensureAudio() {
+  try {
+    if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
+    if (actx.state === 'suspended') actx.resume();
+  } catch (_) {}
+}
+function playSlap(strength) {
+  if (!CONFIG.sound || !actx) return;
+  const t = actx.currentTime;
+  const len = Math.floor(actx.sampleRate * 0.18);
+  const buf = actx.createBuffer(1, len, actx.sampleRate);
+  const d = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3);
+  const src = actx.createBufferSource(); src.buffer = buf;
+  const bp = actx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1400 + strength * 400; bp.Q.value = 0.8;
+  const g = actx.createGain(); g.gain.value = 0.5 + 0.2 * strength;
+  src.connect(bp).connect(g).connect(actx.destination); src.start(t);
+  const o = actx.createOscillator(); o.type = 'sine';
+  o.frequency.setValueAtTime(160, t); o.frequency.exponentialRampToValueAtTime(45, t + 0.2);
+  const og = actx.createGain(); og.gain.setValueAtTime(0.6, t); og.gain.exponentialRampToValueAtTime(0.001, t + 0.25);
+  o.connect(og).connect(actx.destination); o.start(t); o.stop(t + 0.26);
+}
+
+/* ============================================================================
+   HUD flotante (canvas → textura, pegado a la cámara)
+   ========================================================================== */
+const hudCanvas = document.createElement('canvas');
+hudCanvas.width = 512; hudCanvas.height = 192;
+const hudCtx = hudCanvas.getContext('2d');
+const hudTex = new THREE.CanvasTexture(hudCanvas);
+hudTex.colorSpace = THREE.SRGBColorSpace;
+const hud = new THREE.Mesh(
+  new THREE.PlaneGeometry(0.3, 0.1125),
+  new THREE.MeshBasicMaterial({ map: hudTex, transparent: true, depthTest: false, depthWrite: false })
+);
+hud.position.set(0, -0.2, -0.6);
+hud.rotation.x = 0.2;
+hud.renderOrder = 999;
+camera.add(hud);
+let hudKey = '', hudFlashText = '', hudFlashUntil = 0, hudNext = 0;
+function hudFlash(text) { hudFlashText = text; hudFlashUntil = elapsed + 1.3; hudNext = 0; }
+function drawHUD() {
+  if (elapsed < hudNext) return;
+  hudNext = elapsed + 0.15;
+  const players = 1 + [...remotes.keys()].filter(k => k !== 'dummy').length;
+  const l1 = roomCode ? `Sala: ${roomCode}  ·  Jugadores: ${players}` : 'Sin sala (modo solo)';
+  const l2 = `Vel: ${loco.vel.length().toFixed(1)} m/s  ${loco.touching[0] || loco.touching[1] ? '· agarrado' : ''}`;
+  const l3 = elapsed < hudFlashUntil ? hudFlashText : '';
+  const key = l1 + '|' + l2 + '|' + l3;
+  if (key === hudKey) return;
+  hudKey = key;
+  const c = hudCtx;
+  c.clearRect(0, 0, 512, 192);
+  c.fillStyle = 'rgba(10,12,18,0.6)';
+  c.beginPath(); c.roundRect ? c.roundRect(4, 4, 504, 184, 22) : c.rect(4, 4, 504, 184); c.fill();
+  c.fillStyle = '#fff'; c.font = '600 30px system-ui, sans-serif'; c.textAlign = 'center';
+  c.fillText(l1, 256, 52);
+  c.fillStyle = '#9fd3ff'; c.font = '28px system-ui, sans-serif';
+  c.fillText(l2, 256, 96);
+  if (l3) { c.fillStyle = '#ffdd33'; c.font = 'bold 44px system-ui, sans-serif'; c.fillText(l3, 256, 158); }
+  hudTex.needsUpdate = true;
+}
+
+/* ============================================================================
+   MULTIPLAYER (PeerJS, topología estrella: el anfitrión reenvía todo)
+   ========================================================================== */
+const ui = {
+  input: document.getElementById('roomInput'),
+  create: document.getElementById('btnCreate'),
+  join: document.getElementById('btnJoin'),
+  dummy: document.getElementById('btnDummy'),
+  status: document.getElementById('status'),
+};
+let peer = null, isHost = false, roomCode = '', myId = 'local';
+const conns = new Map(); // peerId -> DataConnection
+
+function setStatus(text, kind = '') { ui.status.textContent = text; ui.status.className = kind; }
+function sanitizeCode(s) { return (s || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 20); }
+function randomCode() { return Math.random().toString(36).slice(2, 7); }
+
+function resetNet() {
+  if (peer) { try { peer.destroy(); } catch (_) {} }
+  peer = null; conns.clear(); roomCode = '';
+  for (const id of [...remotes.keys()]) if (id !== 'dummy') removeRemote(id);
+  myId = 'local';
+}
+function peerAvailable() {
+  if (typeof window.Peer !== 'function') { setStatus('No se pudo cargar PeerJS (revisa tu conexión).', 'err'); return false; }
+  return true;
+}
+
+function createRoom() {
+  ensureAudio();
+  if (!peerAvailable()) return;
+  const code = sanitizeCode(ui.input.value) || randomCode();
+  ui.input.value = code;
+  resetNet();
+  isHost = true;
+  setStatus('Creando sala…');
+  peer = new window.Peer(CONFIG.roomPrefix + code, { debug: 1 });
+  peer.on('open', id => { myId = id; roomCode = code; setStatus(`Sala "${code}" creada. Comparte el código y entra en VR.`, 'ok'); });
+  peer.on('connection', conn => setupConn(conn));
+  peer.on('error', err => {
+    if (err.type === 'unavailable-id') setStatus(`La sala "${code}" ya existe. Usa "Unirse" u otro código.`, 'err');
+    else setStatus('Error de red: ' + (err.type || err.message), 'err');
+  });
+  peer.on('disconnected', () => { if (peer && !peer.destroyed) peer.reconnect(); });
+}
+
+function joinRoom() {
+  ensureAudio();
+  if (!peerAvailable()) return;
+  const code = sanitizeCode(ui.input.value);
+  if (!code) { setStatus('Escribe un código de sala.', 'err'); return; }
+  ui.input.value = code;
+  resetNet();
+  isHost = false;
+  setStatus('Conectando…');
+  peer = new window.Peer({ debug: 1 });
+  peer.on('open', id => {
+    myId = id;
+    const conn = peer.connect(CONFIG.roomPrefix + code, { reliable: true, serialization: 'json' });
+    setupConn(conn);
+    roomCode = code;
+  });
+  peer.on('error', err => {
+    if (err.type === 'peer-unavailable') { setStatus(`No existe la sala "${code}".`, 'err'); roomCode = ''; }
+    else setStatus('Error de red: ' + (err.type || err.message), 'err');
+  });
+}
+
+function setupConn(conn) {
+  conn.on('open', () => {
+    conns.set(conn.peer, conn);
+    if (isHost) setStatus(`Sala "${roomCode}" · ${conns.size + 1} jugadores conectados.`, 'ok');
+    else setStatus(`Conectado a la sala "${roomCode}". ¡Entra en VR!`, 'ok');
+  });
+  conn.on('data', data => onNetMessage(data, conn));
+  conn.on('close', () => {
+    conns.delete(conn.peer);
+    if (isHost) {
+      removeRemote(conn.peer);
+      netSend({ t: 'leave', id: conn.peer });
+      setStatus(`Sala "${roomCode}" · ${conns.size + 1} jugadores conectados.`, 'ok');
+    } else {
+      for (const id of [...remotes.keys()]) if (id !== 'dummy') removeRemote(id);
+      setStatus('El anfitrión cerró la sala.', 'err');
+      roomCode = '';
+    }
+  });
+  conn.on('error', e => console.warn('conn error', e));
+}
+
+// Envía a todas las conexiones (cliente → sólo anfitrión; anfitrión → todos)
+function netSend(msg, except = null) {
+  for (const c of conns.values()) if (c !== except && c.open) { try { c.send(msg); } catch (_) {} }
+}
+
+function onNetMessage(m, from) {
+  if (!m || typeof m !== 'object' || typeof m.t !== 'string') return;
+  if (isHost) netSend(m, from); // relé
+  switch (m.t) {
+    case 's':
+      if (typeof m.id === 'string' && m.id !== myId) getOrCreateRemote(m.id, m.c).setState(m);
+      break;
+    case 'hit':
+      if (m.a !== myId) applyHit(m);
+      break;
+    case 'leave':
+      if (typeof m.id === 'string') removeRemote(m.id);
+      break;
+  }
+}
+
+let sendAcc = 0;
+const _hw = new THREE.Vector3();
+function sendState(dt) {
+  if (!conns.size) return;
+  sendAcc += dt;
+  if (sendAcc < 1 / CONFIG.netSendRate) return;
+  sendAcc = 0;
+  _hw.copy(rig.position).add(camera.position);
+  const q = camera.quaternion;
+  netSend({
+    t: 's', id: myId, c: myColor,
+    h: r3(_hw),
+    q: [q.x, q.y, q.z, q.w].map(v => Math.round(v * 10000) / 10000),
+    l: r3(handWorld[0]), r: r3(handWorld[1]),
+  });
+}
+
+ui.create.addEventListener('click', createRoom);
+ui.join.addEventListener('click', joinRoom);
+ui.input.addEventListener('keydown', e => { if (e.key === 'Enter') joinRoom(); });
+ui.dummy.addEventListener('click', () => {
+  ensureAudio();
+  if (remotes.has('dummy')) { removeRemote('dummy'); ui.dummy.textContent = 'Añadir muñeco de prueba'; }
+  else { getOrCreateRemote('dummy', 0xffb300); updateDummy(); ui.dummy.textContent = 'Quitar muñeco de prueba'; }
+});
+
+/* ============================================================================
+   BUCLE PRINCIPAL
+   ========================================================================== */
+const clock = new THREE.Clock();
+let firstFrame = true;
+function loop() {
+  const dt = Math.min(clock.getDelta(), 0.05);
+  elapsed += dt;
+
+  // 1) Pose de cabeza/manos
+  if (renderer.xr.isPresenting) updateXRHands();
+  else updateDesktopPose(dt);
+
+  // 2) Locomoción
+  updateLocomotion(dt);
+
+  // 3) Manos en mundo + velocidad
+  for (let i = 0; i < 2; i++) {
+    handWorld[i].copy(rig.position).add(handLocal[i]);
+    if (firstFrame) prevHandWorld[i].copy(handWorld[i]);
+    _tv.subVectors(handWorld[i], prevHandWorld[i]).divideScalar(Math.max(dt, 1e-4));
+    handVel[i].lerp(_tv, 0.6);
+    prevHandWorld[i].copy(handWorld[i]);
+    handMeshes[i].position.copy(handLocal[i]);
+  }
+  firstFrame = false;
+
+  // 4) Remotos
+  updateDummy();
+  for (const [id, rp] of remotes) {
+    rp.update(dt);
+    if (id !== 'dummy' && elapsed - rp.lastSeen > 6) removeRemote(id);
+  }
+
+  // 5) Golpes
+  detectHits();
+
+  // 6) Efectos
+  updateParticles(dt);
+  updatePieces(dt);
+  updateTendrils(dt);
+
+  // 7) Red + HUD
+  sendState(dt);
+  drawHUD();
+
+  renderer.render(scene, camera);
+}
+renderer.setAnimationLoop(loop);
+</script>
+</body>
