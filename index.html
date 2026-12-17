@@ -56,6 +56,7 @@
   #xrMsg { margin-top: 8px; font-size: 13px; line-height: 1.4; color: #fff; background: rgba(15,18,24,.86); padding: 8px 12px; border-radius: 10px; }
   #xrMsg:empty { display: none; }
   #xrMsg a { color: #8fd0ff; }
+  #cross { position: absolute; left: 50%; top: 50%; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 2px #000; z-index: 9; display: none; pointer-events: none; }
 </style>
 
 <!-- Muestra cualquier error de JavaScript en pantalla (útil en el visor, donde no hay consola) -->
@@ -101,12 +102,14 @@
   <details>
     <summary>Controles</summary>
     <ul>
-      <li><b>VR:</b> empuja el suelo/cajas con las manos para moverte y saltar. Golpea a otros con la mano rápida.</li>
+      <li><b>VR:</b> empuja el suelo/cajas con las manos para moverte y saltar. Golpea a otros con la mano rápida. Dedos: gatillo = índice, grip = los otros dedos, tocar A/B/X/Y = pulgar.</li>
+      <li><b>Computadora:</b> a tu derecha al aparecer. Toca las teclas con la punta del índice: SALA (código + ENTRAR) o COLOR (R/G/B + número).</li>
       <li><b>Escritorio (pruebas):</b> clic en la escena para capturar el ratón, WASD mover, Espacio saltar, clic izq./der. = golpe mano der./izq. (o F / Q). Esc libera el ratón.</li>
     </ul>
   </details>
 </div>
 
+<div id="cross"></div>
 <div id="xrBox">
   <button id="xrBtn" disabled>Comprobando WebXR…</button>
   <div id="xrMsg"></div>
@@ -133,12 +136,13 @@ const CONFIG = {
   headRadius: 0.15,             // radio de colisión de la cabeza local
   groundFriction: 6,            // fricción horizontal al estar en el suelo
   gorillaMode: true,            // true = vista baja estilo gorila (el suelo queda cerca de tus manos)
-  gorillaHeadHeight: 0.7,       // m: altura de la cabeza dentro del juego en modo gorila (más bajo = más cerca del suelo)
-  heightStickSpeed: 0.6,        // m/s al ajustar la altura con el joystick derecho (arriba/abajo)
+  gorillaHeadHeight: 0.7,       // m: altura de los ojos del modelo (escala del mono)
+  vrHeightOffset: -0.95,        // m: en VR tu vista siempre baja esta cantidad (siempre abajo, sin calibrar)
+  handScale: 1.4,               // tamaño de las manos con dedos
   showOwnArms: true,            // ver tus propios brazos de gorila en primera persona
-  armThickness: 0.042,          // grosor de los brazos (m)
-  upperArmLength: 0.30,         // m: hombro → codo
-  forearmLength: 0.32,          // m: codo → mano (si la mano está más lejos, el brazo se estira)
+  armThickness: 0.034,          // grosor de los brazos (m)
+  upperArmLength: 0.27,         // m: hombro → codo
+  forearmLength: 0.29,          // m: codo → mano (si la mano está más lejos, el brazo se estira)
   furDarkness: 0,               // 0 = color del jugador puro, 1 = pelaje casi negro
   outline: 0,                   // grosor de contorno (0 = sin contorno)
   desktopWalkSpeed: 3.5,        // sólo modo escritorio
@@ -418,7 +422,8 @@ function makeHead(material) {
   }
   return g;
 }
-const myColor = new THREE.Color().setHSL(Math.random(), 0.65, 0.55).getHex();
+let myColor = new THREE.Color().setHSL(Math.random(), 0.65, 0.55).getHex();
+try { const c = parseInt(localStorage.getItem('slaptag-color'), 10); if (Number.isFinite(c)) myColor = c; } catch (_) {}
 
 /* ============================================================================
    GORILA PROCEDURAL (modelo propio, sin archivos externos)
@@ -451,6 +456,48 @@ function part(geo, mat, sx, sy, sz, x, y, z, rx = 0, ry = 0, rz = 0) {
   }
   return m;
 }
+/* ---------- Mano con dedos ----------
+   Espacio de la mano = "grip space" de WebXR: los dedos apuntan a -Z,
+   el índice arriba (+Y) y el meñique abajo. La palma mira a -X (mano derecha)
+   o a +X (izquierda), así que los dedos se cierran girando en Y hacia ese lado.
+   Cada botón mueve su dedo: gatillo = índice, grip = medio/anular/meñique,
+   tocar A/B/X/Y o el joystick = pulgar. */
+function buildHand(mat, side, k) {
+  const cs = side === 1 ? 1 : -1;
+  const P = LOWPOLY;
+  const group = new THREE.Group();
+  group.scale.setScalar(CONFIG.handScale * k);
+  group.add(part(P, mat, 0.016, 0.026, 0.03, 0, 0, -0.012));            // palma
+  const fingers = [];
+  const ys = [0.017, 0.005, -0.007, -0.019], lens = [0.021, 0.023, 0.021, 0.016];
+  ys.forEach((y, n) => {
+    const L = lens[n];
+    const base = new THREE.Group(); base.position.set(0, y, -0.036); group.add(base);
+    base.add(part(P, mat, 0.0068, 0.0068, L * 0.6, 0, 0, -L * 0.5));
+    const joint = new THREE.Group(); joint.position.set(0, 0, -L); base.add(joint);
+    joint.add(part(P, mat, 0.006, 0.006, L * 0.55, 0, 0, -L * 0.45));
+    const tip = new THREE.Object3D(); tip.position.set(0, 0, -L * 0.95); joint.add(tip);
+    fingers.push({ base, joint, tip });
+  });
+  const thumb = new THREE.Group(); thumb.position.set(-cs * 0.011, 0.018, -0.014);
+  thumb.rotation.order = 'YXZ'; thumb.rotation.y = cs * 0.45;
+  thumb.add(part(P, mat, 0.0075, 0.0075, 0.014, 0, 0, -0.012));
+  const tj = new THREE.Group(); tj.position.set(0, 0, -0.024); thumb.add(tj);
+  tj.add(part(P, mat, 0.0065, 0.0065, 0.011, 0, 0, -0.009));
+  group.add(thumb);
+  return { group, fingers, thumb, thumbJoint: tj, cs };
+}
+// curl: 0 = estirado, 1 = cerrado
+function setHandCurl(h, index, grip, thumb) {
+  const c = [index, grip, grip, grip];
+  for (let n = 0; n < 4; n++) {
+    const v = 0.12 + 0.88 * c[n];
+    h.fingers[n].base.rotation.y = h.cs * v * 1.35;
+    h.fingers[n].joint.rotation.y = h.cs * v * 1.55;
+  }
+  h.thumb.rotation.x = 0.4 - thumb * 0.9;
+  h.thumbJoint.rotation.x = -thumb * 0.6;
+}
 const furColor = (c) => new THREE.Color(c).lerp(new THREE.Color(0x202020), CONFIG.furDarkness);
 // Mono estilo fangame: cuerpo de frijol con la cabeza pegada (sin cuello),
 // cara plana gris, ojitos y fosas nasales simples, brazos de tubo con codo y puños.
@@ -461,38 +508,36 @@ function buildGorilla(color) {
   root.add(body, head);
   body.scale.setScalar(k); head.scale.setScalar(k);
   const P = LOWPOLY;
+  // Cuerpo delgado y SIN patas (flota, estilo fangame)
   body.add(
-    part(P, fur, 0.20, 0.27, 0.17, 0, -0.33, 0.03, 0.12),     // cuerpo (frijol)
-    part(P, fur, 0.085, 0.085, 0.085, -0.19, -0.20, 0.03),    // hombros
-    part(P, fur, 0.085, 0.085, 0.085, 0.19, -0.20, 0.03),
-    part(P, fur, 0.07, 0.11, 0.07, -0.09, -0.59, 0.05),       // patitas (llegan al suelo, y = -0.70)
-    part(P, fur, 0.07, 0.11, 0.07, 0.09, -0.59, 0.05),
+    part(P, fur, 0.125, 0.20, 0.105, 0, -0.27, 0.03, 0.1),    // torso
+    part(P, fur, 0.062, 0.062, 0.062, -0.14, -0.17, 0.03),    // hombros
+    part(P, fur, 0.062, 0.062, 0.062, 0.14, -0.17, 0.03),
   );
   head.add(
-    part(P, fur, 0.15, 0.14, 0.15, 0, 0.02, 0.02),            // cabeza
-    part(P, G_FACE, 0.115, 0.105, 0.045, 0, -0.005, -0.115),  // cara plana
-    part(P, G_EYE, 0.026, 0.026, 0.01, -0.045, 0.02, -0.153), // ojos
-    part(P, G_EYE, 0.026, 0.026, 0.01, 0.045, 0.02, -0.153),
-    part(P, G_BLACK, 0.014, 0.014, 0.006, -0.045, 0.02, -0.16), // pupilas
-    part(P, G_BLACK, 0.014, 0.014, 0.006, 0.045, 0.02, -0.16),
-    part(P, G_BLACK, 0.01, 0.007, 0.006, -0.017, -0.042, -0.158), // fosas nasales
-    part(P, G_BLACK, 0.01, 0.007, 0.006, 0.017, -0.042, -0.158),
+    part(P, fur, 0.13, 0.125, 0.13, 0, 0.02, 0.02),           // cabeza
+    part(P, G_FACE, 0.10, 0.092, 0.04, 0, -0.005, -0.10),     // cara plana
+    part(P, G_EYE, 0.022, 0.022, 0.009, -0.04, 0.018, -0.136), // ojos
+    part(P, G_EYE, 0.022, 0.022, 0.009, 0.04, 0.018, -0.136),
+    part(P, G_BLACK, 0.012, 0.012, 0.005, -0.04, 0.018, -0.142), // pupilas
+    part(P, G_BLACK, 0.012, 0.012, 0.005, 0.04, 0.018, -0.142),
+    part(P, G_BLACK, 0.009, 0.006, 0.005, -0.015, -0.038, -0.139), // fosas nasales
+    part(P, G_BLACK, 0.009, 0.006, 0.005, 0.015, -0.038, -0.139),
   );
   const mkSeg = (geo) => {
     const m = new THREE.Mesh(geo, fur);
     if (CONFIG.outline > 0) { const o = new THREE.Mesh(geo, G_OUTLINE); o.scale.set(1.15, 1, 1.15); m.add(o); }
     return m;
   };
-  const fr = CONFIG.handRadius * 1.15;
   const limbs = [0, 1].map(() => ({
     upper: mkSeg(GG.upper), fore: mkSeg(GG.fore),
     elbow: part(P, fur, 1, 1, 1, 0, 0, 0),
-    fist: part(P, G_FACE, fr, fr, fr, 0, 0, 0),
   }));
   const arms = limbs.flatMap(l => [l.upper, l.fore, l.elbow]);
-  const fists = limbs.map(l => l.fist);
-  const shoulders = [new THREE.Vector3(-0.19, -0.20, 0.03), new THREE.Vector3(0.19, -0.20, 0.03)];
-  return { root, body, head, limbs, arms, fists, shoulders, fur, k, mats: [fur] };
+  const handRigs = [buildHand(G_FACE, 0, k), buildHand(G_FACE, 1, k)];
+  const hands = handRigs.map(h => h.group);
+  const shoulders = [new THREE.Vector3(-0.14, -0.17, 0.03), new THREE.Vector3(0.14, -0.17, 0.03)];
+  return { root, body, head, limbs, arms, hands, handRigs, shoulders, fur, k, mats: [fur] };
 }
 function setGorillaColor(g, color) {
   g.fur.color.copy(furColor(color));
@@ -508,7 +553,8 @@ function placeSeg(mesh, from, to, thick) {
   mesh.scale.set(thick, len, thick);
 }
 // Coloca el gorila: ojos en headPos, cabeza con headQuat, brazos con codo hasta hands[i]
-function poseGorilla(g, headPos, headQuat, hands) {
+const _qx90 = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2);
+function poseGorilla(g, headPos, headQuat, hands, handQuats = null, curls = null) {
   _geu.setFromQuaternion(headQuat);
   g.root.position.copy(headPos);
   g.body.rotation.set(0, _geu.y, 0);
@@ -538,8 +584,13 @@ function poseGorilla(g, headPos, headQuat, hands) {
     placeSeg(L.fore, _el, H, t);
     L.elbow.position.copy(_el);
     L.elbow.scale.setScalar(t);
-    L.fist.position.copy(H);
-    L.fist.quaternion.copy(L.fore.quaternion);
+    const hand = g.hands[i];
+    hand.position.copy(H);
+    if (handQuats) hand.quaternion.copy(handQuats[i]);
+    else hand.quaternion.copy(L.fore.quaternion).multiply(_qx90); // sin datos: sigue al antebrazo
+    if (curls) setHandCurl(g.handRigs[i], curls[i * 3], curls[i * 3 + 1], curls[i * 3 + 2]);
+    else setHandCurl(g.handRigs[i], 0.4, 0.6, 0.5);
+    hand.updateMatrixWorld(true);
   }
 }
 
@@ -550,6 +601,9 @@ const handLocal = [new THREE.Vector3(-0.22, 1.25, -0.3), new THREE.Vector3(0.22,
 const handWorld = [new THREE.Vector3(), new THREE.Vector3()];
 const prevHandWorld = [new THREE.Vector3(), new THREE.Vector3()];
 const handVel = [new THREE.Vector3(), new THREE.Vector3()];
+const handQuat = [new THREE.Quaternion(), new THREE.Quaternion()];          // orientación de cada mano (mundo)
+const fingerTarget = [0, 1, 1, 0, 1, 1];  // [índice, grip, pulgar] izq + der (escritorio: apuntando)
+const fingerCurl = fingerTarget.slice();
 const myHandMat = new THREE.MeshStandardMaterial({ color: myColor, roughness: 0.5, emissive: myColor, emissiveIntensity: 0.15 });
 const handMeshes = [new THREE.Mesh(GEO.hand, myHandMat), new THREE.Mesh(GEO.hand, myHandMat)];
 handMeshes.forEach(m => rig.add(m));
@@ -557,7 +611,7 @@ handMeshes.forEach(m => rig.add(m));
 const myGorilla = CONFIG.showOwnArms ? buildGorilla(myColor) : null;
 if (myGorilla) {
   myGorilla.root.visible = false;
-  scene.add(myGorilla.root, ...myGorilla.arms, ...myGorilla.fists);
+  scene.add(myGorilla.root, ...myGorilla.arms, ...myGorilla.hands);
   handMeshes.forEach(m => { m.visible = false; });
 }
 
@@ -607,6 +661,7 @@ renderer.domElement.addEventListener('click', () => {
   if (!renderer.xr.isPresenting && document.pointerLockElement !== renderer.domElement) renderer.domElement.requestPointerLock?.();
 });
 renderer.domElement.addEventListener('contextmenu', e => e.preventDefault());
+document.addEventListener('pointerlockchange', () => { document.getElementById('cross').style.display = document.pointerLockElement ? 'block' : 'none'; });
 document.addEventListener('mousemove', e => {
   if (document.pointerLockElement !== renderer.domElement) return;
   yaw -= e.movementX * 0.0025;
@@ -614,6 +669,7 @@ document.addEventListener('mousemove', e => {
 });
 document.addEventListener('mousedown', e => {
   if (document.pointerLockElement !== renderer.domElement) return;
+  if (e.button === 0 && desktopKeyClick()) return; // clic sobre la computadora
   if (e.button === 0) startPunch(1);
   if (e.button === 2) startPunch(0);
 });
@@ -632,61 +688,26 @@ function updateDesktopPose(dt) {
     }
     _deskOff.set(i === 0 ? -0.22 : 0.22, -0.3, -0.3 - reach).applyQuaternion(camera.quaternion);
     handLocal[i].copy(camera.position).add(_deskOff);
+    handQuat[i].copy(camera.quaternion);
+    fingerTarget[i * 3] = 0; fingerTarget[i * 3 + 1] = 1; fingerTarget[i * 3 + 2] = 1; // apuntando con el índice
   }
 }
 
 renderer.xr.addEventListener('sessionstart', () => {
   ensureAudio();
-  calib.state = 'measuring'; calib.t = 0; calib.maxY = 0;
-  calib.realY = 1.65; applyHeight(); // provisional mientras mide
+  view.position.y = CONFIG.gorillaMode ? CONFIG.vrHeightOffset : 0;
   if (document.pointerLockElement) document.exitPointerLock();
 });
 renderer.xr.addEventListener('sessionend', () => {
   camera.position.set(0, DESKTOP_HEAD, 0);
   view.position.set(0, 0, 0);
-  calib.state = 'idle';
 });
 
-/* ---------- Modo gorila: calibración de altura ----------
-   Al entrar en VR medimos tu altura real durante 1.5 s y bajamos la vista
-   (y los mandos) para que tu cabeza quede a CONFIG.gorillaHeadHeight.
-   Pulsa el joystick (clic) en cualquier mando para recalibrar estando de pie. */
-const calib = { state: 'idle', t: 0, maxY: 0, lastBtn: 0, realY: 1.65 };
-// Altura deseada de la cabeza en el juego (se recuerda entre sesiones)
-let heightTarget = CONFIG.gorillaHeadHeight;
-try { const v = parseFloat(localStorage.getItem('slaptag-height')); if (Number.isFinite(v)) heightTarget = clamp(v, 0.3, 2); } catch (_) {}
+/* ---------- Altura fija ----------
+   En VR la vista (y los mandos) siempre bajan CONFIG.vrHeightOffset metros:
+   siempre estás abajo, a la altura de un gorila. Sin calibración. */
 function applyHeight() {
-  view.position.y = CONFIG.gorillaMode ? clamp(heightTarget - calib.realY, -1.6, 0) : 0;
-}
-function applyCalibration(realHeadY) {
-  calib.realY = realHeadY;
-  applyHeight();
-  hudFlash(CONFIG.gorillaMode ? 'Altura calibrada' : 'Altura normal');
-}
-function updateCalibration(dt) {
-  if (!renderer.xr.isPresenting) return;
-  if (calib.state === 'measuring') {
-    calib.t += dt;
-    calib.maxY = Math.max(calib.maxY, camera.position.y);
-    if (calib.t > 1.5 && calib.maxY > 0.3) { applyCalibration(calib.maxY); calib.state = 'done'; }
-  }
-  // Recalibrar con clic del joystick
-  for (let i = 0; i < 2; i++) {
-    const b = inputSourceForHand[i]?.gamepad?.buttons?.[3];
-    if (b?.pressed && elapsed - calib.lastBtn > 1) {
-      calib.lastBtn = elapsed;
-      applyCalibration(camera.position.y);
-      haptic(i, 0.5, 60);
-    }
-  }
-  // Joystick derecho arriba/abajo = subir/bajar tu altura en el juego
-  const ax = inputSourceForHand[1]?.gamepad?.axes;
-  const y = ax ? (ax.length >= 4 ? ax[3] : ax[1]) : 0;
-  if (CONFIG.gorillaMode && Math.abs(y) > 0.5) {
-    heightTarget = clamp(heightTarget - y * CONFIG.heightStickSpeed * dt, 0.3, 2);
-    applyHeight();
-    try { localStorage.setItem('slaptag-height', heightTarget.toFixed(2)); } catch (_) {}
-  }
+  view.position.y = (CONFIG.gorillaMode && renderer.xr.isPresenting) ? CONFIG.vrHeightOffset : 0;
 }
 
 // Lee la pose de cada mando directamente del XRFrame (más fiable que esperar
@@ -706,9 +727,17 @@ function updateXRHands() {
       let pose = null;
       try { pose = space ? frame.getPose(space, ref) : null; } catch (_) {}
       if (pose) {
-        const p = pose.transform.position;
+        const p = pose.transform.position, o = pose.transform.orientation;
         handLocal[idx].set(p.x, p.y, p.z).add(view.position);
+        handQuat[idx].set(o.x, o.y, o.z, o.w);
         handTracked[idx] = true;
+      }
+      // Dedos: gatillo = índice, grip = medio/anular/meñique, tocar A/B/X/Y o joystick = pulgar
+      const b = src.gamepad?.buttons;
+      if (b) {
+        fingerTarget[idx * 3] = b[0]?.value || 0;
+        fingerTarget[idx * 3 + 1] = b[1]?.value || 0;
+        fingerTarget[idx * 3 + 2] = [3, 4, 5].some(n => b[n]?.touched || b[n]?.pressed) ? 1 : 0;
       }
     }
   }
@@ -885,10 +914,12 @@ class RemotePlayer {
     this.color = color;
     this.group = new THREE.Group();
     this.g = buildGorilla(color);
-    this.group.add(this.g.root, ...this.g.arms, ...this.g.fists);
+    this.group.add(this.g.root, ...this.g.arms, ...this.g.hands);
     scene.add(this.group);
-    this.target = { head: new THREE.Vector3(0, 1.6, 0), quat: new THREE.Quaternion(), hands: [new THREE.Vector3(), new THREE.Vector3()] };
-    this.cur = { head: new THREE.Vector3(0, 1.6, 0), quat: new THREE.Quaternion(), hands: [new THREE.Vector3(), new THREE.Vector3()] };
+    const mk = () => ({ head: new THREE.Vector3(0, 1.6, 0), quat: new THREE.Quaternion(), hands: [new THREE.Vector3(), new THREE.Vector3()],
+      hq: [new THREE.Quaternion(), new THREE.Quaternion()], f: [0.4, 0.6, 0.5, 0.4, 0.6, 0.5] });
+    this.target = mk(); this.cur = mk();
+    this.hasHq = false;
     this.hasState = false;
     this.lastSeen = elapsed;
     this.brokenUntil = 0;
@@ -905,12 +936,15 @@ class RemotePlayer {
     this.target.quat.fromArray(m.q).normalize();
     this.target.hands[0].fromArray(m.l);
     this.target.hands[1].fromArray(m.r);
+    if (isNumArr(m.hq, 8)) { this.target.hq[0].fromArray(m.hq, 0).normalize(); this.target.hq[1].fromArray(m.hq, 4).normalize(); this.hasHq = true; }
+    if (isNumArr(m.f, 6)) for (let j = 0; j < 6; j++) this.target.f[j] = clamp(m.f[j] / 9, 0, 1);
     this.setColor(m.c);
     this.lastSeen = elapsed;
     if (!this.hasState) { // primer estado: sin interpolar
       this.hasState = true;
       this.cur.head.copy(this.target.head); this.cur.quat.copy(this.target.quat);
       this.cur.hands[0].copy(this.target.hands[0]); this.cur.hands[1].copy(this.target.hands[1]);
+      this.cur.hq[0].copy(this.target.hq[0]); this.cur.hq[1].copy(this.target.hq[1]);
       if (!this.brokenUntil) this.group.visible = true;
     }
   }
@@ -921,7 +955,10 @@ class RemotePlayer {
     this.cur.quat.slerp(this.target.quat, a);
     this.cur.hands[0].lerp(this.target.hands[0], a);
     this.cur.hands[1].lerp(this.target.hands[1], a);
-    poseGorilla(this.g, this.cur.head, this.cur.quat, this.cur.hands);
+    this.cur.hq[0].slerp(this.target.hq[0], a);
+    this.cur.hq[1].slerp(this.target.hq[1], a);
+    for (let j = 0; j < 6; j++) this.cur.f[j] += (this.target.f[j] - this.cur.f[j]) * a;
+    poseGorilla(this.g, this.cur.head, this.cur.quat, this.cur.hands, this.hasHq ? this.cur.hq : null, this.cur.f);
     if (this.brokenUntil && elapsed > this.brokenUntil) {
       this.brokenUntil = 0;
       this.group.visible = this.hasState;
@@ -1242,12 +1279,14 @@ function getPose(id) {
       head: new THREE.Vector3().copy(rig.position).add(headL),
       quat: camera.quaternion.clone(),
       hands: [handWorld[0].clone(), handWorld[1].clone()],
+      hq: [handQuat[0].clone(), handQuat[1].clone()], f: fingerCurl.slice(),
       color: myColor,
     };
   }
   const rp = remotes.get(id);
   if (!rp || !rp.hasState) return null;
-  return { head: rp.cur.head.clone(), quat: rp.cur.quat.clone(), hands: [rp.cur.hands[0].clone(), rp.cur.hands[1].clone()], color: rp.color };
+  return { head: rp.cur.head.clone(), quat: rp.cur.quat.clone(), hands: [rp.cur.hands[0].clone(), rp.cur.hands[1].clone()],
+    hq: rp.hasHq ? [rp.cur.hq[0].clone(), rp.cur.hq[1].clone()] : null, f: rp.cur.f.slice(), color: rp.color };
 }
 // Extremo de hilo que sigue la mano del atacante
 function attackerHandEndpoint(attackerId, handIdx, fallback) {
@@ -1305,7 +1344,7 @@ function shatter(m, pose, point, dir, strength, rng) {
 
   // Un gorila nuevo en la pose del golpeado, que se desarma en piezas sueltas
   const g = buildGorilla(pose.color);
-  poseGorilla(g, pose.head, pose.quat, pose.hands);
+  poseGorilla(g, pose.head, pose.quat, pose.hands, pose.hq, pose.f);
   // Cada pieza gira alrededor de su propio centro (pivot)
   const toPivot = (obj, localCenter) => {
     const pivot = new THREE.Group();
@@ -1317,7 +1356,7 @@ function shatter(m, pose, point, dir, strength, rng) {
   };
   const headObj = toPivot(g.head, new THREE.Vector3(0, 0, 0));
   const torsoObj = toPivot(g.body, new THREE.Vector3(0, -0.35, 0.07));
-  const lObj = g.fists[0], rObj = g.fists[1];
+  const lObj = g.hands[0], rObj = g.hands[1];
   const mats = g.mats;
 
   const parts = {
@@ -1459,7 +1498,7 @@ function createRoom() {
   peer.on('disconnected', () => { if (peer && !peer.destroyed) peer.reconnect(); });
 }
 
-function joinRoom() {
+function joinRoom(createIfMissing = false) {
   ensureAudio();
   if (!peerAvailable()) return;
   const code = sanitizeCode(ui.input.value);
@@ -1476,7 +1515,10 @@ function joinRoom() {
     roomCode = code;
   });
   peer.on('error', err => {
-    if (err.type === 'peer-unavailable') { setStatus(`No existe la sala "${code}".`, 'err'); roomCode = ''; }
+    if (err.type === 'peer-unavailable') {
+      if (createIfMissing) { createRoom(); return; } // no existe: la creamos
+      setStatus(`No existe la sala "${code}".`, 'err'); roomCode = '';
+    }
     else setStatus('Error de red: ' + (err.type || err.message), 'err');
   });
 }
@@ -1538,11 +1580,13 @@ function sendState(dt) {
     h: r3(_hw),
     q: [q.x, q.y, q.z, q.w].map(v => Math.round(v * 10000) / 10000),
     l: r3(handWorld[0]), r: r3(handWorld[1]),
+    hq: [...handQuat[0].toArray(), ...handQuat[1].toArray()].map(v => Math.round(v * 1000) / 1000),
+    f: fingerCurl.map(v => Math.round(clamp(v, 0, 1) * 9)),
   });
 }
 
 ui.create.addEventListener('click', createRoom);
-ui.join.addEventListener('click', joinRoom);
+ui.join.addEventListener('click', () => joinRoom(false));
 ui.input.addEventListener('keydown', e => { if (e.key === 'Enter') joinRoom(); });
 function toggleDummy(on) {
   if (!on) { removeRemote('dummy'); ui.dummy.textContent = 'Añadir muñeco de prueba'; }
@@ -1550,6 +1594,197 @@ function toggleDummy(on) {
 }
 ui.dummy.addEventListener('click', () => { ensureAudio(); toggleDummy(!remotes.has('dummy')); });
 if (CONFIG.dummyAtStart) toggleDummy(true); // aparece solo: el panel HTML no se ve dentro del VR
+
+/* ============================================================================
+   COMPUTADORA GAMER
+   Teclado físico: se pulsa con la PUNTA DEL DEDO ÍNDICE (suelta el gatillo
+   para estirarlo). En escritorio: apunta con el centro de la pantalla y haz clic.
+   - SALA:  escribe un código y ENTRAR (te une; si no existe, la crea). SALIR = salir.
+   - COLOR: toca R, G o B y luego un número 0-9 para cambiar tu pelaje.
+   ========================================================================== */
+const PC_POS = new THREE.Vector3(1.7, 0, 2.5); // a tu derecha al aparecer
+const PC_ROT = -Math.PI / 2;                    // mira hacia donde apareces
+const PC = { group: new THREE.Group(), keys: [], mode: 'SALA', code: '', comp: 0, rgb: [0, 0, 0], dirty: true, nextDraw: 0, rgbMats: [] };
+{
+  const c = new THREE.Color(myColor), o = {};
+  c.getRGB(o, THREE.SRGBColorSpace);
+  PC.rgb = [o.r, o.g, o.b].map(v => Math.round(v * 9));
+}
+const rgbToHex = (rgb) => new THREE.Color().setRGB(rgb[0] / 9, rgb[1] / 9, rgb[2] / 9, THREE.SRGBColorSpace).getHex();
+function applyMyColor(hex) {
+  myColor = hex;
+  if (myGorilla) setGorillaColor(myGorilla, hex);
+  myHandMat.color.setHex(hex); myHandMat.emissive.setHex(hex);
+  try { localStorage.setItem('slaptag-color', String(hex)); } catch (_) {}
+}
+
+{
+  const g = PC.group;
+  g.position.copy(PC_POS); g.rotation.y = PC_ROT;
+  scene.add(g);
+  const dark = new THREE.MeshStandardMaterial({ color: 0x1b1e26, roughness: 0.6, metalness: 0.2 });
+  const black = new THREE.MeshStandardMaterial({ color: 0x0b0c10, roughness: 0.4 });
+  const box = (w, h, d, mat, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, y, z); g.add(m); return m; };
+  const rgbMat = () => { const m = new THREE.MeshBasicMaterial({ color: 0x00ffff }); PC.rgbMats.push(m); return m; };
+  // Escritorio
+  box(1.1, 0.04, 0.55, dark, 0, 0.38, -0.12);
+  for (const x of [-0.5, 0.5]) for (const z of [-0.34, 0.1]) box(0.04, 0.36, 0.04, dark, x, 0.18, z);
+  box(1.1, 0.012, 0.012, rgbMat(), 0, 0.355, 0.155);                 // tira RGB
+  // Monitor
+  box(0.05, 0.22, 0.05, black, 0, 0.5, -0.3);
+  box(0.22, 0.015, 0.13, black, 0, 0.407, -0.3);
+  box(0.74, 0.45, 0.03, black, 0, 0.8, -0.3);
+  box(0.76, 0.012, 0.02, rgbMat(), 0, 1.03, -0.31);                  // luz RGB del monitor
+  // Torre gamer con ventiladores RGB
+  box(0.2, 0.46, 0.42, black, 0.72, 0.23, -0.1);
+  for (const y of [0.33, 0.14]) {
+    const fan = new THREE.Mesh(new THREE.TorusGeometry(0.055, 0.008, 6, 24), rgbMat());
+    fan.position.set(0.72, y, 0.112); g.add(fan);
+  }
+  // Pantalla
+  PC.canvas = document.createElement('canvas'); PC.canvas.width = 640; PC.canvas.height = 384;
+  PC.ctx = PC.canvas.getContext('2d');
+  PC.tex = new THREE.CanvasTexture(PC.canvas); PC.tex.colorSpace = THREE.SRGBColorSpace;
+  const scr = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 0.42), new THREE.MeshBasicMaterial({ map: PC.tex }));
+  scr.position.set(0, 0.8, -0.284); g.add(scr);
+  // Teclado
+  box(0.66, 0.016, 0.33, black, 0, 0.405, 0.0);
+  const rows = [
+    ['SALA:3', 'COLOR:3', 'SALIR:3'],
+    ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'],
+    ['Q', 'W', 'E', 'R', 'T', 'Y', 'U', 'I', 'O', 'P'],
+    ['A', 'S', 'D', 'F', 'G', 'H', 'J', 'K', 'L', 'BORRAR:1'],
+    ['Z', 'X', 'C', 'V', 'B', 'N', 'M', 'ENTRAR:3'],
+  ];
+  const K = 0.05, GAP = 0.008, STEP = K + GAP;
+  const sideMat = new THREE.MeshStandardMaterial({ color: 0x2a2f3a, roughness: 0.5 });
+  rows.forEach((row, r) => {
+    const items = row.map(t => { const [label, w] = t.split(':'); return { label, w: +(w || 1) }; });
+    const total = items.reduce((a, it) => a + it.w * STEP, 0) - GAP;
+    let x = -total / 2;
+    for (const it of items) {
+      const width = it.w * STEP - GAP;
+      const cv = document.createElement('canvas'); cv.width = 64 * it.w; cv.height = 64;
+      const c = cv.getContext('2d');
+      const special = it.label.length > 1;
+      c.fillStyle = special ? '#3b2a5c' : '#262b36'; c.fillRect(0, 0, cv.width, 64);
+      c.strokeStyle = special ? '#c77dff' : '#4fd1ff'; c.lineWidth = 4; c.strokeRect(3, 3, cv.width - 6, 58);
+      c.fillStyle = '#fff'; c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.font = `bold ${special ? 24 : 38}px system-ui, sans-serif`;
+      c.fillText(it.label === 'BORRAR' ? '⌫' : it.label, cv.width / 2, 34);
+      const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+      const top = new THREE.MeshBasicMaterial({ map: tex });
+      const m = new THREE.Mesh(new THREE.BoxGeometry(width, 0.02, K), [sideMat, sideMat, top, sideMat, sideMat, sideMat]);
+      const baseY = 0.423;
+      m.position.set(x + width / 2, baseY, -0.116 + r * STEP);
+      g.add(m);
+      PC.keys.push({ label: it.label, mesh: m, baseY, holder: -1, box: new THREE.Box3(), outer: new THREE.Box3(), cool: 0 });
+      x += it.w * STEP;
+    }
+  });
+  g.updateMatrixWorld(true);
+  for (const k of PC.keys) {
+    k.box.setFromObject(k.mesh); k.box.max.y += 0.015;               // zona de pulsación (un poco por encima)
+    k.outer.copy(k.box).expandByScalar(0.012); k.outer.max.y += 0.02;  // hay que salir de aquí para volver a pulsar
+  }
+}
+
+function pcClick() {
+  if (!CONFIG.sound || !actx) return;
+  const t = actx.currentTime, o = actx.createOscillator(), g = actx.createGain();
+  o.type = 'square'; o.frequency.value = 1800;
+  g.gain.setValueAtTime(0.08, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.04);
+  o.connect(g).connect(actx.destination); o.start(t); o.stop(t + 0.05);
+}
+function pressKey(k, hand) {
+  k.cool = elapsed + 0.12;
+  pcClick();
+  if (hand >= 0) haptic(hand, 0.25, 20);
+  const L = k.label;
+  if (L === 'SALA' || L === 'COLOR') PC.mode = L;
+  else if (L === 'SALIR') { resetNet(); setStatus('Saliste de la sala.'); }
+  else if (PC.mode === 'SALA') {
+    if (L === 'BORRAR') PC.code = PC.code.slice(0, -1);
+    else if (L === 'ENTRAR') {
+      if (PC.code) { ui.input.value = PC.code.toLowerCase(); joinRoom(true); }
+    } else if (PC.code.length < 12) PC.code += L;
+  } else if (PC.mode === 'COLOR') {
+    if (L === 'R' || L === 'G' || L === 'B') PC.comp = 'RGB'.indexOf(L);
+    else if (/^[0-9]$/.test(L)) { PC.rgb[PC.comp] = +L; applyMyColor(rgbToHex(PC.rgb)); }
+  }
+  PC.dirty = true;
+}
+
+function drawPCScreen() {
+  const c = PC.ctx, W = 640, H = 384;
+  const grd = c.createLinearGradient(0, 0, 0, H); grd.addColorStop(0, '#0d1424'); grd.addColorStop(1, '#090b12');
+  c.fillStyle = grd; c.fillRect(0, 0, W, H);
+  c.textAlign = 'left'; c.textBaseline = 'alphabetic';
+  // pestañas
+  [['SALA', 20], ['COLOR', 180]].forEach(([t, x]) => {
+    const on = PC.mode === t;
+    c.fillStyle = on ? '#4fd1ff' : '#1f2738'; c.fillRect(x, 16, 140, 44);
+    c.fillStyle = on ? '#071018' : '#8fa3c0'; c.font = 'bold 26px system-ui, sans-serif'; c.fillText(t, x + 20, 48);
+  });
+  c.fillStyle = '#c77dff'; c.font = 'bold 22px system-ui, sans-serif'; c.textAlign = 'right'; c.fillText('SLAP·OS', W - 20, 46); c.textAlign = 'left';
+  const blink = Math.floor(elapsed * 2) % 2 === 0;
+  if (PC.mode === 'SALA') {
+    c.fillStyle = '#8fa3c0'; c.font = '24px system-ui, sans-serif'; c.fillText('CÓDIGO DE SALA:', 24, 110);
+    c.fillStyle = '#ffffff'; c.font = 'bold 54px monospace'; c.fillText(PC.code + (blink ? '_' : ' '), 24, 172);
+    c.fillStyle = '#7ee787'; c.font = '22px system-ui, sans-serif';
+    c.fillText('ENTRAR = unirte (si no existe, se crea)', 24, 218);
+    c.fillText('SALIR = salir de la sala', 24, 248);
+    const st = (ui.status.textContent || '').slice(0, 96);
+    c.fillStyle = '#ffdd66'; c.font = '20px system-ui, sans-serif';
+    c.fillText(st.slice(0, 48), 24, 296); c.fillText(st.slice(48), 24, 322);
+    const players = 1 + [...remotes.keys()].filter(k => k !== 'dummy').length;
+    c.fillStyle = '#8fa3c0'; c.fillText(roomCode ? `Sala: ${roomCode.toUpperCase()} · Jugadores: ${players}` : 'Sin sala', 24, 360);
+  } else {
+    c.fillStyle = '#8fa3c0'; c.font = '22px system-ui, sans-serif'; c.fillText('Toca R, G o B y luego un número (0-9)', 24, 102);
+    ['R', 'G', 'B'].forEach((ch, n) => {
+      const y = 130 + n * 62, on = PC.comp === n;
+      c.fillStyle = on ? '#ffffff' : '#8fa3c0'; c.font = 'bold 36px system-ui, sans-serif';
+      c.fillText((on ? '▶ ' : '   ') + ch, 24, y + 36);
+      c.fillStyle = '#1f2738'; c.fillRect(120, y + 10, 270, 30);
+      c.fillStyle = ['#ff4d4d', '#4dff88', '#4d8dff'][n]; c.fillRect(120, y + 10, 270 * PC.rgb[n] / 9, 30);
+      c.fillStyle = '#fff'; c.fillText(String(PC.rgb[n]), 405, y + 36);
+    });
+    c.fillStyle = '#' + new THREE.Color(myColor).getHexString(); c.fillRect(470, 120, 140, 180);
+    c.strokeStyle = '#fff'; c.lineWidth = 3; c.strokeRect(470, 120, 140, 180);
+    c.fillStyle = '#8fa3c0'; c.font = '20px system-ui, sans-serif'; c.fillText('Tu pelaje', 490, 330);
+  }
+  PC.tex.needsUpdate = true;
+}
+
+const _tip = new THREE.Vector3();
+function updateComputer(dt) {
+  // Luces RGB animadas
+  const hue = (elapsed * 0.15) % 1;
+  PC.rgbMats.forEach((m, n) => m.color.setHSL((hue + n * 0.12) % 1, 1, 0.55));
+  // Teclas: punta del índice de cada mano
+  if (myGorilla && rig.position.distanceTo(PC_POS) < 2.5) {
+    for (let i = 0; i < 2; i++) {
+      myGorilla.handRigs[i].fingers[0].tip.getWorldPosition(_tip);
+      for (const k of PC.keys) {
+        if (k.holder === i && !k.outer.containsPoint(_tip)) k.holder = -1;
+        else if (k.holder < 0 && elapsed > k.cool && k.box.containsPoint(_tip)) { k.holder = i; pressKey(k, i); }
+      }
+    }
+  }
+  for (const k of PC.keys) k.mesh.position.y = k.baseY - (k.holder >= 0 || elapsed < k.cool ? 0.008 : 0);
+  if (PC.dirty || elapsed > PC.nextDraw) { drawPCScreen(); PC.dirty = false; PC.nextDraw = elapsed + 0.5; }
+}
+
+// Escritorio: clic con el centro de la pantalla sobre una tecla
+const _ray = new THREE.Raycaster(), _center = new THREE.Vector2(0, 0);
+function desktopKeyClick() {
+  _ray.setFromCamera(_center, camera);
+  const hit = _ray.intersectObjects(PC.keys.map(k => k.mesh), false)[0];
+  if (!hit || hit.distance > 3) return false;
+  const k = PC.keys.find(k => k.mesh === hit.object);
+  if (k && elapsed > k.cool) pressKey(k, -1);
+  return true;
+}
 
 /* ============================================================================
    BUCLE PRINCIPAL
@@ -1562,7 +1797,6 @@ function loop() {
 
   // 1) Pose de cabeza/manos
   if (!renderer.xr.isPresenting) updateDesktopPose(dt);
-  updateCalibration(dt);
   headL.copy(camera.position).add(view.position);
   if (renderer.xr.isPresenting) updateXRHands();
 
@@ -1579,10 +1813,12 @@ function loop() {
     handMeshes[i].position.copy(handLocal[i]);
   }
   firstFrame = false;
+  for (let j = 0; j < 6; j++) fingerCurl[j] += (fingerTarget[j] - fingerCurl[j]) * Math.min(1, dt * 20);
   if (myGorilla) {
     _hw.copy(rig.position).add(headL);
-    poseGorilla(myGorilla, _hw, camera.quaternion, handWorld);
+    poseGorilla(myGorilla, _hw, camera.quaternion, handWorld, handQuat, fingerCurl);
   }
+  updateComputer(dt);
 
   // 4) Remotos
   updateDummy();
