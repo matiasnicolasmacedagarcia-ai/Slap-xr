@@ -45,6 +45,12 @@
   #status { margin: 8px 0 0; font-size: 13px; color: #b9c3d0; line-height: 1.35; min-height: 2.6em; }
   #status.ok { color: #7ee787; } #status.err { color: #ff8080; }
   #ui details { margin-top: 8px; font-size: 12.5px; color: #aab; }
+  #shop { margin-top: 10px; border-top: 1px solid #333a46; padding-top: 8px; }
+  #coins { font-weight: 700; color: #ffd54a; margin-bottom: 6px; }
+  #skinGrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; }
+  #skinGrid button { font-size: 11.5px; padding: 6px 2px; background: #2a303b; font-weight: 600; line-height: 1.2; }
+  #skinGrid button.on { background: #2e7d32; }
+  #skinGrid button.lock { background: #3a2f45; color: #c9b6e4; }
   #ui details li { margin: 3px 0; }
   #ui summary { cursor: pointer; color: #ccd; }
   #xrBox { position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%); z-index: 11; text-align: center; width: min(92vw, 440px); }
@@ -91,20 +97,31 @@
 <body>
 
 <div id="ui">
-  <h1>SLAP TAG <span>XR</span> <small style="font-size:11px;color:#8a93a3">v38</small></h1>
+  <h1>SLAP TAG <span>XR</span> <small style="font-size:11px;color:#8a93a3">v39</small></h1>
   <input id="roomInput" placeholder="Código de sala (ej. mono42)" maxlength="20" autocomplete="off">
   <div class="row">
     <button id="btnCreate">Crear sala</button>
     <button id="btnJoin" class="alt">Unirse</button>
   </div>
   <button id="btnDummy" class="ghost">Añadir muñeco de prueba</button>
-  <button id="btnMonster" class="ghost" style="margin-top:8px;background:#5c1010">Modo monstruo (2 min)</button>
+  <div class="row" style="margin-top:8px">
+    <button id="btnMonster" style="background:#5c1010">Modo monstruo</button>
+    <button id="btnTag" style="background:#8a4a00">Modo atrapadas</button>
+  </div>
+  <div id="shop">
+    <div id="coins">🪙 0 monedas</div>
+    <div id="skinGrid"></div>
+    <button id="btnPass" class="ghost" style="margin-top:6px;background:#4a2a7a">Comprar pase de juego</button>
+  </div>
   <p id="status">Sin conexión. Puedes jugar solo, crear una sala o unirte a una.</p>
   <details>
     <summary>Controles</summary>
     <ul>
       <li><b>VR:</b> empuja el suelo/cajas con las manos para moverte y saltar. Golpea a otros con la mano rápida. Dedos: gatillo = índice, grip = los otros dedos, tocar A/B/X/Y = pulgar.</li>
       <li><b>Altura:</b> joystick DERECHO abajo = más bajo, arriba = más alto. Los brazos se ajustan solos para que siempre alcances el suelo. Se guarda.</li>
+      <li><b>Skins y monedas:</b> cada día recibes monedas. Compra skins de animales en el panel o en la computadora (SKINS). El pase de juego desbloquea skins exclusivas. Hay una moneda escondida en cada mapa.</li>
+      <li><b>Tamaño:</b> joystick DERECHO abajo = chico, arriba = grande. Los demás te ven de ese tamaño.</li>
+      <li><b>Modo atrapadas:</b> uno la trae y se la pasa tocando a otro. Pierde quien la tenga al final.</li>
       <li><b>Modo monstruo:</b> botón del panel o tecla MONSTRUO de la computadora → vas al lobby. Toca BACKROOMS o CUARTOS con la mano para empezar. Un jugador al azar es el monstruo: 5 s de ventaja y 2 min para atrapar a todos tocándolos. Al final suena la victoria y vuelves al lobby.</li>
       <li><b>Computadora:</b> a tu derecha al aparecer. Toca las teclas con la punta del índice: SALA (código + ENTRAR) o COLOR (R/G/B + número).</li>
       <li><b>Escritorio (pruebas):</b> clic en la escena para capturar el ratón, WASD mover, Espacio saltar, clic izq./der. = golpe mano der./izq. (o F / Q). Esc libera el ratón.</li>
@@ -127,9 +144,9 @@ import * as THREE from 'three';
 const CONFIG = {
   // ---------- Física / locomoción ----------
   gravity: 9.8,                 // m/s² (gravedad del jugador, partículas y piezas)
-  maxSpeed: 5.5,                // m/s, velocidad máxima tras soltar una superficie
-  jumpMultiplier: 1.1,          // multiplica la velocidad promedio al soltar (estilo Gorilla Tag)
-  velocityHistoryFrames: 4,     // nº de frames promediados para suavizar el salto
+  maxSpeed: 6.5,                // m/s, velocidad máxima tras soltar una superficie
+  jumpMultiplier: 1.25,         // multiplica la velocidad promedio al soltar (estilo Gorilla Tag)
+  velocityHistoryFrames: 5,     // nº de frames promediados para suavizar el salto
   pushMemory: 0.35,              // s: empujes más viejos que esto no cuentan para el salto
   handRadius: 0.07,             // radio de la esfera de cada mano (m)
   handStickSlop: 0.02,          // distancia a la que la mano "sigue pegada" a la superficie
@@ -137,19 +154,23 @@ const CONFIG = {
   maxCorrectionPerFrame: 0.35,  // límite de desplazamiento por empuje en un frame (evita teletransportes)
   bodyRadius: 0.22,             // radio de la esfera de los pies/cuerpo
   headRadius: 0.15,             // radio de colisión de la cabeza local
-  groundFriction: 4.5,          // fricción horizontal al estar en el suelo (alta = frenas rápido, no derrapas)
-  flingMinSpeed: 0.6,           // m/s: empujón mínimo para "salir disparado" cuando tu mano frena
+  groundFriction: 3.8,          // fricción horizontal al estar en el suelo (alta = frenas rápido, no derrapas)
+  flingMinSpeed: 0.8,           // m/s: empujón mínimo para "salir disparado" cuando tu mano frena
   flingDrop: 0.45,              // sales disparado cuando la mano baja a esta fracción de su velocidad máxima
   gorillaMode: true,            // true = vista baja estilo gorila (el suelo queda cerca de tus manos)
   gorillaHeadHeight: 0.45,      // m: altura de los ojos del modelo (= tu vista en VR, así el mono y sus brazos tienen tu tamaño)
   vrHeadHeight: 0.45,           // m: altura de tu vista dentro del juego (siempre abajo, casi a ras del suelo)
   monsterRoundSeconds: 120,     // modo monstruo: duración de la ronda
+  tagRoundSeconds: 120,         // modo atrapadas: duración de la ronda
+  dailyCoins: 100,              // monedas que te dan cada día al entrar
+  tokenCoins: 50,               // monedas por encontrar la moneda escondida de un mapa (1 vez al día por mapa)
+  passPrice: 400,               // precio del pase de juego (desbloquea las skins del pase)
   caughtBecomeMonster: true,    // modo monstruo: los atrapados se vuelven monstruos
   monsterPushBoost: 1.15,       // el monstruo se impulsa un poco más fuerte
   maxCrouch: 0.35,              // m: cuánto puede agacharse el modelo cuando bajas las manos bajo el suelo
   pushRoom: 0.02,               // m reales: el suelo queda a la altura de tu mano relajada (fácil de alcanzar; la física no deja que la mano lo atraviese)
   heightStickSpeed: 0.35,       // m/s: joystick DERECHO arriba/abajo = subir/bajar tu altura (se guarda)
-  pushBoost: 1.5,               // fuerza extra de tus empujones en VR
+  pushBoost: 2.3,               // fuerza extra de tus empujones en VR
   handScale: 1.4,               // tamaño de las manos con dedos
   showOwnArms: true,            // ver tus propios brazos de gorila en primera persona
   armThickness: 0.04,           // grosor de los brazos (m, antes de escalar al tamaño del mono)
@@ -517,11 +538,36 @@ function setHandCurl(h, index, grip, thumb) {
   h.thumbJoint.rotation.x = -thumb * 0.6;
 }
 const furColor = (c) => new THREE.Color(c).lerp(new THREE.Color(0x202020), CONFIG.furDarkness);
+/* ---------- SKINS de animales ----------
+   price = monedas (0 = gratis). pass = solo con el PASE DE JUEGO.
+   El gorila usa tu color de pelaje; los demás tienen sus propios colores. */
+const SKINS = [
+  { id: 'gorila',   name: 'Gorila',   price: 0 },
+  { id: 'mono',     name: 'Mono',     price: 0,   fur: 0x8a5a33, face: 0xd9b48f, ears: 'round' },
+  { id: 'perro',    name: 'Perro',    price: 100, fur: 0xc8955a, face: 0xf0dcc0, ears: 'floppy', nose: 0x1a1a1a },
+  { id: 'gato',     name: 'Gato',     price: 100, fur: 0xf08a2c, face: 0xfff0e0, ears: 'cat', nose: 0xff8fa3, whiskers: true },
+  { id: 'oso',      name: 'Oso',      price: 150, fur: 0x6b4423, face: 0xb08860, ears: 'round', nose: 0x1a1a1a },
+  { id: 'rana',     name: 'Rana',     price: 150, fur: 0x4caf50, face: 0x9be37a, ears: 'none', frogEyes: true },
+  { id: 'panda',    name: 'Panda',    price: 250, fur: 0xf2f2f2, face: 0xffffff, ears: 'round', earColor: 0x151515, patches: true, armColor: 0x151515 },
+  { id: 'zorro',    name: 'Zorro',    price: 250, fur: 0xe8651a, face: 0xffffff, ears: 'cat', earColor: 0x2a1a10, nose: 0x1a1a1a },
+  { id: 'tigre',    name: 'Tigre',    pass: true, fur: 0xf28c28, face: 0xfff3e0, ears: 'round', stripes: true, nose: 0x1a1a1a },
+  { id: 'pinguino', name: 'Pingüino', pass: true, fur: 0x1c1c22, face: 0xffffff, ears: 'none', beak: 0xffa000, belly: 0xffffff },
+  { id: 'lobo',     name: 'Lobo',     pass: true, fur: 0x7c8590, face: 0xd8dde3, ears: 'cat', nose: 0x1a1a1a },
+  { id: 'dragon',   name: 'Dragón',   pass: true, fur: 0x2e9e5b, face: 0xbfe8a0, ears: 'horns', belly: 0xf3d36b },
+];
+const skinOf = (id) => SKINS.find(s => s.id === id) || SKINS[0];
+const CONE = new THREE.ConeGeometry(1, 1, 6);
+const stdMat = (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 1, flatShading: true });
 // Mono estilo fangame: cuerpo de frijol con la cabeza pegada (sin cuello),
-// cara plana gris, ojitos y fosas nasales simples, brazos de tubo con codo y puños.
-function buildGorilla(color) {
+// cara plana, ojitos simples, brazos de tubo y manos con dedos. skinId = animal.
+function buildGorilla(color, skinId = 'gorila') {
   const k = CONFIG.gorillaHeadHeight / 0.7; // diseñado para ojos a 0.7 m
-  const fur = new THREE.MeshStandardMaterial({ color: furColor(color), roughness: 1, flatShading: true });
+  const skin = skinOf(skinId);
+  const fur = new THREE.MeshStandardMaterial({ color: skin.fur ?? furColor(color), roughness: 1, flatShading: true });
+  const faceMat = skin.face ? stdMat(skin.face) : G_FACE;
+  const extraMats = [];
+  const own = (m) => { extraMats.push(m); return m; };
+  if (skin.face) extraMats.push(faceMat);
   const eyeMat = G_EYE.clone(); // propio de cada mono (el monstruo tiene ojos rojos)
   const root = new THREE.Group(), body = new THREE.Group(), head = new THREE.Group();
   root.add(body, head);
@@ -535,7 +581,7 @@ function buildGorilla(color) {
   );
   head.add(
     part(P, fur, 0.12, 0.125, 0.125, 0, 0.02, 0.02),          // cabeza
-    part(P, G_FACE, 0.10, 0.092, 0.04, 0, -0.005, -0.10),     // cara plana
+    part(P, faceMat, 0.10, 0.092, 0.04, 0, -0.005, -0.10),    // cara plana
     part(P, eyeMat, 0.022, 0.022, 0.009, -0.04, 0.018, -0.136), // ojos
     part(P, eyeMat, 0.022, 0.022, 0.009, 0.04, 0.018, -0.136),
     part(P, G_BLACK, 0.012, 0.012, 0.005, -0.04, 0.018, -0.142), // pupilas
@@ -543,31 +589,51 @@ function buildGorilla(color) {
     part(P, G_BLACK, 0.009, 0.006, 0.005, -0.015, -0.038, -0.139), // fosas nasales
     part(P, G_BLACK, 0.009, 0.006, 0.005, 0.015, -0.038, -0.139),
   );
+  // ----- detalles del animal -----
+  const earMat = skin.earColor ? own(stdMat(skin.earColor)) : fur;
+  if (skin.ears === 'round') head.add(part(P, earMat, 0.045, 0.045, 0.03, -0.11, 0.1, 0.02), part(P, earMat, 0.045, 0.045, 0.03, 0.11, 0.1, 0.02));
+  if (skin.ears === 'cat') head.add(part(CONE, earMat, 0.04, 0.075, 0.03, -0.07, 0.15, 0.02, 0, 0, 0.35), part(CONE, earMat, 0.04, 0.075, 0.03, 0.07, 0.15, 0.02, 0, 0, -0.35));
+  if (skin.ears === 'floppy') head.add(part(P, earMat, 0.03, 0.075, 0.04, -0.125, -0.01, 0.02, 0, 0, 0.3), part(P, earMat, 0.03, 0.075, 0.04, 0.125, -0.01, 0.02, 0, 0, -0.3));
+  if (skin.ears === 'horns') { const hm = own(stdMat(0xf5ecd0)); head.add(part(CONE, hm, 0.02, 0.08, 0.02, -0.06, 0.17, 0.05, -0.3), part(CONE, hm, 0.02, 0.08, 0.02, 0.06, 0.17, 0.05, -0.3)); }
+  if (skin.nose) head.add(part(P, own(stdMat(skin.nose)), 0.02, 0.014, 0.012, 0, -0.03, -0.14));
+  if (skin.whiskers) for (const sx of [-1, 1]) for (const dy of [-0.035, -0.05]) head.add(part(P, G_BLACK, 0.045, 0.0018, 0.0018, sx * 0.07, dy, -0.13));
+  if (skin.patches) { const pm = own(stdMat(0x151515)); head.add(part(P, pm, 0.032, 0.038, 0.01, -0.04, 0.012, -0.131), part(P, pm, 0.032, 0.038, 0.01, 0.04, 0.012, -0.131)); }
+  if (skin.frogEyes) head.add(part(P, eyeMat, 0.035, 0.035, 0.035, -0.055, 0.11, -0.05), part(P, eyeMat, 0.035, 0.035, 0.035, 0.055, 0.11, -0.05),
+    part(P, G_BLACK, 0.017, 0.017, 0.01, -0.055, 0.11, -0.083), part(P, G_BLACK, 0.017, 0.017, 0.01, 0.055, 0.11, -0.083));
+  if (skin.beak) head.add(part(CONE, own(stdMat(skin.beak)), 0.022, 0.05, 0.018, 0, -0.03, -0.15, -Math.PI / 2));
+  if (skin.belly) body.add(part(P, own(stdMat(skin.belly)), 0.07, 0.15, 0.05, 0, -0.27, -0.025, 0.1));
+  if (skin.stripes) { const sm = own(stdMat(0x1a1208)); for (const y of [-0.2, -0.27, -0.34]) body.add(part(P, sm, 0.099, 0.013, 0.084, 0, y, 0.03, 0.1));
+    head.add(part(P, sm, 0.122, 0.012, 0.127, 0, 0.09, 0.02)); }
+  const armFur = skin.armColor ? own(stdMat(skin.armColor)) : fur;
   const mkSeg = (geo) => {
-    const m = new THREE.Mesh(geo, fur);
+    const m = new THREE.Mesh(geo, armFur);
     if (CONFIG.outline > 0) { const o = new THREE.Mesh(geo, G_OUTLINE); o.scale.set(1.15, 1, 1.15); m.add(o); }
     return m;
   };
   const limbs = [0, 1].map(() => ({
     upper: mkSeg(GG.upper), fore: mkSeg(GG.fore),
-    elbow: part(P, fur, 1, 1, 1, 0, 0, 0),
+    elbow: part(P, armFur, 1, 1, 1, 0, 0, 0),
   }));
   const arms = limbs.flatMap(l => [l.upper, l.fore, l.elbow]);
-  const handRigs = [buildHand(G_FACE, 0, k), buildHand(G_FACE, 1, k)];
+  const handMat = skin.armColor ? armFur : (skin.face ? faceMat : G_FACE);
+  const handRigs = [buildHand(handMat, 0, k), buildHand(handMat, 1, k)];
   const hands = handRigs.map(h => h.group);
   const shoulders = [new THREE.Vector3(-0.115, -0.17, 0.03), new THREE.Vector3(0.115, -0.17, 0.03)];
-  return { root, body, head, limbs, arms, hands, handRigs, shoulders, fur, eyeMat, k, color, monster: false, mats: [fur, eyeMat] };
+  return { root, body, head, limbs, arms, hands, handRigs, shoulders, fur, eyeMat, k, color, skin: skin.id, size: 1, monster: false, mats: [fur, eyeMat, ...extraMats] };
 }
+const baseFur = (g) => new THREE.Color(skinOf(g.skin).fur ?? furColor(g.color));
 function setGorillaColor(g, color) {
   g.color = color;
-  if (!g.monster) g.fur.color.copy(furColor(color));
+  if (!g.monster) g.fur.color.copy(baseFur(g));
 }
-// Aspecto de monstruo: pelaje negro-rojizo y ojos rojos brillantes
-function setMonsterLook(g, on) {
-  g.monster = on;
-  g.fur.color.copy(on ? new THREE.Color(0x2a0606) : furColor(g.color));
-  g.eyeMat.color.setHex(on ? 0xff1a1a : 0xf2f2f2);
-  g.eyeMat.emissive.setHex(on ? 0xff0000 : 0x000000);
+// Aspecto especial: 'monster' = negro con ojos rojos; 'tag' = naranja brillante (la trae)
+function setMonsterLook(g, on, kind = 'monster') {
+  g.monster = on ? kind : false;
+  const tag = kind === 'tag';
+  g.fur.color.copy(on ? new THREE.Color(tag ? 0xff7a00 : 0x2a0606) : baseFur(g));
+  g.fur.emissive.setHex(on && tag ? 0x662200 : 0x000000);
+  g.eyeMat.color.setHex(on ? (tag ? 0xffee00 : 0xff1a1a) : 0xf2f2f2);
+  g.eyeMat.emissive.setHex(on ? (tag ? 0xffaa00 : 0xff0000) : 0x000000);
   g.eyeMat.emissiveIntensity = on ? 2 : 0;
 }
 
@@ -587,8 +653,9 @@ function poseGorilla(g, headPos, headQuat, hands, handQuats = null, curls = null
   g.root.position.copy(headPos);
   g.body.rotation.set(0, _geu.y, 0);
   g.head.quaternion.copy(headQuat);
+  g.root.scale.setScalar(g.size); // tamaño chico/grande
   g.root.updateMatrixWorld(true);
-  const U = CONFIG.upperArmLength * g.k, F = CONFIG.forearmLength * g.k, t = CONFIG.armThickness * g.k;
+  const U = CONFIG.upperArmLength * g.k, F = CONFIG.forearmLength * g.k, t = CONFIG.armThickness * g.k * g.size;
   for (let i = 0; i < 2; i++) {
     const L = g.limbs[i], H = hands[i];
     g.body.localToWorld(_sh.copy(g.shoulders[i]));
@@ -616,6 +683,7 @@ function poseGorilla(g, headPos, headQuat, hands, handQuats = null, curls = null
     L.elbow.scale.setScalar(t);
     const hand = g.hands[i];
     hand.position.copy(H);
+    hand.scale.setScalar(CONFIG.handScale * g.k * g.size);
     if (handQuats) hand.quaternion.copy(handQuats[i]);
     else hand.quaternion.copy(L.fore.quaternion).multiply(_qx90); // sin datos: sigue al antebrazo
     if (curls) setHandCurl(g.handRigs[i], curls[i * 3], curls[i * 3 + 1], curls[i * 3 + 2]);
@@ -642,10 +710,15 @@ const myHandMat = new THREE.MeshStandardMaterial({ color: myColor, roughness: 0.
 const handMeshes = [new THREE.Mesh(GEO.hand, myHandMat), new THREE.Mesh(GEO.hand, myHandMat)];
 handMeshes.forEach(m => rig.add(m));
 // Brazos propios en primera persona (cuerpo y cabeza ocultos para no tapar la vista)
-const myGorilla = CONFIG.showOwnArms ? buildGorilla(myColor) : null;
-if (myGorilla) {
+let myGorilla = null;
+function setMySkin(id) { // (re)construye tus brazos con la skin elegida
+  if (!CONFIG.showOwnArms) return;
+  const wasMonster = myGorilla?.monster;
+  if (myGorilla) { scene.remove(myGorilla.root, ...myGorilla.arms, ...myGorilla.hands); myGorilla.mats.forEach(m => m.dispose()); }
+  myGorilla = buildGorilla(myColor, id);
   myGorilla.root.visible = false;
   scene.add(myGorilla.root, ...myGorilla.arms, ...myGorilla.hands);
+  if (wasMonster) setMonsterLook(myGorilla, true, wasMonster);
   handMeshes.forEach(m => { m.visible = false; });
 }
 
@@ -792,7 +865,7 @@ function measureHeight(dt) {
   if (Math.abs(y) > 0.5) {
     headTarget = clamp(headTarget - y * CONFIG.heightStickSpeed * dt, 0.25, 1.4);
     applyHeight(true);
-    hudFlash(`Altura ${headTarget.toFixed(2)} m`);
+    hudFlash(`${headTarget < CONFIG.vrHeadHeight - 0.02 ? 'Chico' : headTarget > CONFIG.vrHeadHeight + 0.02 ? 'Grande' : 'Normal'} · tamaño ${(headTarget / CONFIG.gorillaHeadHeight).toFixed(1)}×`);
     try { localStorage.setItem('slaptag-view', headTarget.toFixed(3)); } catch (_) {}
   }
 }
@@ -1046,6 +1119,13 @@ class RemotePlayer {
     this.color = c;
     setGorillaColor(this.g, c);
   }
+  setSkin(id) {
+    const old = this.g, look = old.monster, size = old.size;
+    this.group.remove(old.root, ...old.arms, ...old.hands); old.mats.forEach(m => m.dispose());
+    this.g = buildGorilla(this.color, id); this.g.size = size;
+    this.group.add(this.g.root, ...this.g.arms, ...this.g.hands);
+    if (look) setMonsterLook(this.g, true, look);
+  }
   setState(m) {
     if (!isNumArr(m.h, 3) || !isNumArr(m.q, 4) || !isNumArr(m.l, 3) || !isNumArr(m.r, 3)) return;
     this.target.head.fromArray(m.h);
@@ -1055,6 +1135,8 @@ class RemotePlayer {
     if (isNumArr(m.hq, 8)) { this.target.hq[0].fromArray(m.hq, 0).normalize(); this.target.hq[1].fromArray(m.hq, 4).normalize(); this.hasHq = true; }
     if (isNumArr(m.f, 6)) for (let j = 0; j < 6; j++) this.target.f[j] = clamp(m.f[j] / 9, 0, 1);
     this.setColor(m.c);
+    if (typeof m.sk === 'string' && m.sk !== this.g.skin && SKINS.some(s => s.id === m.sk)) this.setSkin(m.sk);
+    if (Number.isFinite(m.sz)) this.g.size = clamp(m.sz, 0.4, 3.2);
     this.lastSeen = elapsed;
     if (!this.hasState) { // primer estado: sin interpolar
       this.hasState = true;
@@ -1396,13 +1478,13 @@ function getPose(id) {
       quat: camera.quaternion.clone(),
       hands: [handWorld[0].clone(), handWorld[1].clone()],
       hq: [handQuat[0].clone(), handQuat[1].clone()], f: fingerCurl.slice(),
-      color: myColor,
+      color: myColor, skin: ECO.skin, size: myGorilla?.size || 1,
     };
   }
   const rp = remotes.get(id);
   if (!rp || !rp.hasState) return null;
   return { head: rp.cur.head.clone(), quat: rp.cur.quat.clone(), hands: [rp.cur.hands[0].clone(), rp.cur.hands[1].clone()],
-    hq: rp.hasHq ? [rp.cur.hq[0].clone(), rp.cur.hq[1].clone()] : null, f: rp.cur.f.slice(), color: rp.color };
+    hq: rp.hasHq ? [rp.cur.hq[0].clone(), rp.cur.hq[1].clone()] : null, f: rp.cur.f.slice(), color: rp.color, skin: rp.g.skin, size: rp.g.size };
 }
 // Extremo de hilo que sigue la mano del atacante
 function attackerHandEndpoint(attackerId, handIdx, fallback) {
@@ -1459,7 +1541,7 @@ function shatter(m, pose, point, dir, strength, rng) {
   const spin = () => randUnit(rng, new THREE.Vector3()).multiplyScalar(CONFIG.pieceSpin * (0.3 + rng() * 0.7));
 
   // Un gorila nuevo en la pose del golpeado, que se desarma en piezas sueltas
-  const g = buildGorilla(pose.color);
+  const g = buildGorilla(pose.color, pose.skin); g.size = pose.size || 1;
   poseGorilla(g, pose.head, pose.quat, pose.hands, pose.hq, pose.f);
   // Cada pieza gira alrededor de su propio centro (pivot)
   const toPivot = (obj, localCenter) => {
@@ -1546,7 +1628,7 @@ function drawHUD() {
   if (elapsed < hudNext) return;
   hudNext = elapsed + 0.15;
   const players = 1 + [...remotes.keys()].filter(k => k !== 'dummy').length;
-  const l0 = 'v38 · ';
+  const l0 = `v39 · 🪙${ECO.coins} · `;
   const l1 = l0 + (roomCode ? `Sala: ${roomCode}  ·  Jugadores: ${players}` : 'Sin sala (modo solo)');
   let l2 = `Vel: ${loco.vel.length().toFixed(1)} m/s  ${loco.touching[0] || loco.touching[1] ? '· agarrado' : ''}`;
   if (GAME.active) {
@@ -1693,15 +1775,19 @@ function onNetMessage(m, from) {
       if (typeof m.id === 'string') applyCaught(m.id, false);
       break;
     case 'roundReq':
-      if (isHost) startMonsterRound(m.map);
+      if (isHost) { setMode(m.mode); startMonsterRound(m.map); }
       break;
     case 'lobbyReq':
-      if (isHost) requestMonsterRound();
+      if (isHost) requestMode(m.mode);
+      break;
+    case 'tag':
+      if (typeof m.to === 'string' && typeof m.from === 'string') applyTag(m.to, m.from, false);
       break;
     case 'parkReq':
       if (isHost) { goToMap('park'); netSend({ t: 'map', map: 'park' }); }
       break;
     case 'map':
+      if (m.mode) setMode(m.mode);
       if (['park', 'lobby'].includes(m.map)) goToMap(m.map);
       break;
   }
@@ -1723,6 +1809,7 @@ function sendState(dt) {
     l: r3(handShown[0]), r: r3(handShown[1]), // los demás ven tus manos sobre el suelo
     hq: [...handQuat[0].toArray(), ...handQuat[1].toArray()].map(v => Math.round(v * 1000) / 1000),
     f: fingerCurl.map(v => Math.round(clamp(v, 0, 1) * 9)),
+    sk: ECO.skin, sz: Math.round((myGorilla?.size || 1) * 100) / 100, // skin y tamaño
   });
 }
 
@@ -1731,7 +1818,7 @@ ui.create.addEventListener('click', createRoom);
 /* ---------- Auto-actualización ----------
    GitHub Pages y el navegador del Quest guardan versiones viejas de la página.
    Al abrir (y cada minuto fuera de VR) revisamos si hay una versión más nueva y recargamos. */
-const MY_VERSION = 38;
+const MY_VERSION = 39;
 async function checkUpdate() {
   if (renderer.xr.isPresenting) return;
   try {
@@ -1753,12 +1840,87 @@ ui.dummy.addEventListener('click', () => { ensureAudio(); toggleDummy(!remotes.h
 if (CONFIG.dummyAtStart) toggleDummy(true); // aparece solo: el panel HTML no se ve dentro del VR
 
 /* ============================================================================
+   ECONOMÍA: monedas diarias, skins, pase de juego y monedas escondidas
+   (se guarda en este navegador)
+   ========================================================================== */
+const ECO = { coins: 0, owned: ['gorila', 'mono'], pass: false, skin: 'gorila', lastDaily: '', tokens: {} };
+try { Object.assign(ECO, JSON.parse(localStorage.getItem('slaptag-eco') || '{}')); } catch (_) {}
+const saveEco = () => { try { localStorage.setItem('slaptag-eco', JSON.stringify(ECO)); } catch (_) {} };
+const todayStr = () => { const d = new Date(); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; };
+if (ECO.lastDaily !== todayStr()) { ECO.coins += CONFIG.dailyCoins; ECO.lastDaily = todayStr(); ECO.tokens = {}; saveEco(); setTimeout(() => hudFlash(`🪙 +${CONFIG.dailyCoins} monedas diarias`), 1500); }
+if (!SKINS.some(s => s.id === ECO.skin)) ECO.skin = 'gorila';
+const owns = (id) => ECO.owned.includes(id);
+function coinSound() {
+  if (!CONFIG.sound || !actx) return;
+  const t = actx.currentTime;
+  [988, 1319].forEach((f, i) => { const o = actx.createOscillator(), g = actx.createGain(); o.type = 'square'; o.frequency.value = f;
+    g.gain.setValueAtTime(0.12, t + i * 0.08); g.gain.exponentialRampToValueAtTime(0.001, t + i * 0.08 + 0.25);
+    o.connect(g).connect(actx.destination); o.start(t + i * 0.08); o.stop(t + i * 0.08 + 0.3); });
+}
+function equipSkin(id) { ECO.skin = id; saveEco(); setMySkin(id); renderShop(); PC.dirty = true; hudFlash(`Skin: ${skinOf(id).name}`); }
+function buySkin(id) {
+  const sk = skinOf(id);
+  if (owns(id)) return equipSkin(id);
+  if (sk.pass && !ECO.pass) { hudFlash('Esta skin es del pase de juego'); setStatus(`"${sk.name}" viene con el pase de juego (${CONFIG.passPrice} monedas).`, 'err'); return; }
+  if (ECO.coins < sk.price) { hudFlash(`Te faltan ${sk.price - ECO.coins} monedas`); setStatus(`Te faltan ${sk.price - ECO.coins} monedas para "${sk.name}".`, 'err'); return; }
+  ECO.coins -= sk.price; ECO.owned.push(id); saveEco(); coinSound(); equipSkin(id);
+}
+function buyPass() {
+  if (ECO.pass) { hudFlash('Ya tienes el pase'); return; }
+  if (ECO.coins < CONFIG.passPrice) { hudFlash(`Te faltan ${CONFIG.passPrice - ECO.coins} monedas`); setStatus(`El pase cuesta ${CONFIG.passPrice} monedas.`, 'err'); return; }
+  ECO.coins -= CONFIG.passPrice; ECO.pass = true;
+  SKINS.filter(s => s.pass).forEach(s => { if (!owns(s.id)) ECO.owned.push(s.id); });
+  saveEco(); coinSound(); renderShop(); PC.dirty = true; hudFlash('⭐ ¡Pase de juego desbloqueado!');
+}
+function renderShop() {
+  document.getElementById('coins').textContent = `🪙 ${ECO.coins} monedas` + (ECO.pass ? ' · ⭐ pase' : '');
+  const grid = document.getElementById('skinGrid');
+  grid.replaceChildren(...SKINS.map(sk => {
+    const b = document.createElement('button');
+    const label = owns(sk.id) ? (ECO.skin === sk.id ? '✓ puesta' : 'Usar') : sk.pass ? '⭐ pase' : `🪙 ${sk.price}`;
+    b.textContent = `${sk.name}\n${label}`; b.style.whiteSpace = 'pre-line';
+    b.className = ECO.skin === sk.id ? 'on' : (owns(sk.id) ? '' : 'lock');
+    b.addEventListener('click', () => { ensureAudio(); buySkin(sk.id); });
+    return b;
+  }));
+  const pb = document.getElementById('btnPass');
+  pb.textContent = ECO.pass ? '⭐ Pase de juego: desbloqueado' : `Comprar pase de juego (🪙 ${CONFIG.passPrice}): Tigre, Pingüino, Lobo, Dragón`;
+}
+document.getElementById('btnPass').addEventListener('click', () => { ensureAudio(); buyPass(); });
+
+// ---------- Moneda escondida en cada mapa ----------
+const TOKEN_SPOTS = {
+  park: [5.5, 5.25, -6.5],     // arriba de la torre más alta
+  lobby: [3.1, 0.15, 3.1],     // en una esquina, detrás de donde apareces
+  backrooms: [15, 0.25, -17], level1: [-15, 0.25, 13], level2: [11, 0.25, 23], pool: [-13, 0.25, -13],
+};
+const TOKEN = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.018, 24).rotateX(Math.PI / 2),
+  new THREE.MeshStandardMaterial({ color: 0xffc400, emissive: 0x6a4a00, metalness: 0.6, roughness: 0.25 }));
+TOKEN.add(new THREE.PointLight(0xffc400, 0.8, 1.5, 2));
+scene.add(TOKEN);
+function updateToken() {
+  const spot = TOKEN_SPOTS[currentMap];
+  const got = !spot || ECO.tokens[currentMap];
+  TOKEN.visible = !got;
+  if (got) return;
+  TOKEN.position.set(spot[0], spot[1] + Math.sin(elapsed * 2) * 0.03, spot[2]);
+  TOKEN.rotation.y += 0.04;
+  const near = (p) => p.distanceTo(TOKEN.position) < 0.3;
+  if (near(handWorld[0]) || near(handWorld[1]) || near(_hw.copy(rig.position).add(headL))) {
+    ECO.tokens[currentMap] = true; ECO.coins += CONFIG.tokenCoins; saveEco(); renderShop(); PC.dirty = true;
+    coinSound(); hudFlash(`🪙 +${CONFIG.tokenCoins} ¡Moneda escondida!`);
+    haptic(0, 0.8, 120); haptic(1, 0.8, 120);
+  }
+}
+
+/* ============================================================================
    MAPAS: parque, lobby del monstruo, Backrooms y Cuartos infinitos
    Los mapas infinitos se generan alrededor del jugador con una semilla fija,
    así todos los jugadores ven el mismo laberinto.
    ========================================================================== */
 let currentMap = 'park';
-const MAP_NAMES = { park: 'Parque', lobby: 'Lobby del monstruo', backrooms: 'Backrooms', pool: 'Cuartos infinitos' };
+const MAP_NAMES = { park: 'Parque', lobby: 'Lobby de modos', backrooms: 'Backrooms · Nivel 0', level1: 'Nivel 1 · Estacionamiento', level2: 'Nivel 2 · Tuberías', pool: 'Nivel 37 · Poolrooms' };
+const INF_MAPS = ['backrooms', 'level1', 'level2', 'pool'];
 function canvasTex(w, h, draw, rx = 1, ry = 1) {
   const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
   draw(cv.getContext('2d'), w, h);
@@ -1799,6 +1961,27 @@ function infMaterials(kind) {
       ceil: canvasTex(128, 128, (c, w, h) => { c.fillStyle = '#d9d2ae'; c.fillRect(0, 0, w, h); c.strokeStyle = '#a39a74'; c.lineWidth = 3; c.strokeRect(0, 0, w, h); }, tiles, tiles),
       bg: 0x8a7a3a, fog: [0.4, 9], wallDensity: 0.45, pillarChance: 0.0, lightChance: 0.75, light: 0xfff6c8,
     };
+  } else if (kind === 'level1') { // Nivel 1: estacionamiento de concreto, frío y oscuro, con charcos
+    m = {
+      wall: canvasTex(128, 128, (c, w, h) => { c.fillStyle = '#6e7074'; c.fillRect(0, 0, w, h);
+        for (let i = 0; i < 400; i++) { c.fillStyle = Math.random() < 0.5 ? 'rgba(40,40,45,0.25)' : 'rgba(150,150,155,0.2)'; c.fillRect(Math.random() * w, Math.random() * h, 3, 3); }
+        c.fillStyle = 'rgba(30,25,20,0.35)'; c.fillRect(0, h * 0.8, w, h * 0.2); }),
+      floor: canvasTex(128, 128, (c, w, h) => { c.fillStyle = '#4a4c50'; c.fillRect(0, 0, w, h);
+        c.fillStyle = 'rgba(120,150,170,0.35)'; for (let i = 0; i < 3; i++) { c.beginPath(); c.ellipse(Math.random() * w, Math.random() * h, 18, 9, 0, 0, 7); c.fill(); }
+        c.strokeStyle = '#d8c23a'; c.lineWidth = 4; c.beginPath(); c.moveTo(0, h / 2); c.lineTo(w, h / 2); c.stroke(); }, tiles / 4, tiles / 4),
+      ceil: canvasTex(64, 64, (c, w, h) => { c.fillStyle = '#3a3c40'; c.fillRect(0, 0, w, h); }, tiles, tiles),
+      bg: 0x1e2024, fog: [0.3, 8], wallDensity: 0.12, pillarChance: 0.55, lightChance: 0.35, light: 0xdfe8ff,
+    };
+  } else if (kind === 'level2') { // Nivel 2: pasillos estrechos de tuberías, rojizo y caluroso
+    m = {
+      wall: canvasTex(128, 128, (c, w, h) => { c.fillStyle = '#3d3632'; c.fillRect(0, 0, w, h);
+        for (const y of [18, 30, 70, 84]) { c.fillStyle = '#5a4a3e'; c.fillRect(0, y, w, 9); c.fillStyle = 'rgba(0,0,0,0.4)'; c.fillRect(0, y + 9, w, 2); }
+        c.fillStyle = 'rgba(120,60,20,0.35)'; for (let i = 0; i < 40; i++) c.fillRect(Math.random() * w, Math.random() * h, 2, 6); }),
+      floor: canvasTex(128, 128, (c, w, h) => { c.fillStyle = '#26201c'; c.fillRect(0, 0, w, h); c.strokeStyle = '#3a312a'; c.lineWidth = 2;
+        for (let x = 0; x <= w; x += 16) { c.beginPath(); c.moveTo(x, 0); c.lineTo(x, h); c.stroke(); } }, tiles / 2, tiles / 2),
+      ceil: canvasTex(64, 64, (c, w, h) => { c.fillStyle = '#1c1714'; c.fillRect(0, 0, w, h); }, tiles, tiles),
+      bg: 0x140c0a, fog: [0.2, 6], wallDensity: 0.62, pillarChance: 0.1, lightChance: 0.25, light: 0xff6a3d,
+    };
   } else {
     m = {
       wall: canvasTex(128, 128, (c, w, h) => { c.fillStyle = '#eef4f6'; c.fillRect(0, 0, w, h); c.strokeStyle = '#b9c9d0'; c.lineWidth = 2;
@@ -1818,7 +2001,7 @@ function hash3(x, z, k) {
 }
 const _im = new THREE.Matrix4(), _iq = new THREE.Quaternion(), _ip = new THREE.Vector3(), _is = new THREE.Vector3();
 function updateInfinite(force = false) {
-  if (currentMap !== 'backrooms' && currentMap !== 'pool') return;
+  if (!INF_MAPS.includes(currentMap)) return;
   const C = INF.C, H = INF.H, R = INF.R, m = infMaterials(currentMap);
   const pcx = Math.floor(rig.position.x / C), pcz = Math.floor(rig.position.z / C), key = pcx + ',' + pcz;
   INF.light.position.set(rig.position.x, H - 0.1, rig.position.z);
@@ -1835,7 +2018,9 @@ function updateInfinite(force = false) {
   const T = 0.12; // grosor de pared
   for (let cx = pcx - R; cx <= pcx + R; cx++) for (let cz = pcz - R; cz <= pcz + R; cz++) {
     const nearSpawn = Math.abs(cx) <= 1 && Math.abs(cz) <= 1; // zona libre donde aparecen todos
-    if (!nearSpawn) {
+    const tk = TOKEN_SPOTS[currentMap], tx = Math.floor(tk[0] / C), tz = Math.floor(tk[2] / C);
+    const tokenCell = (cx === tx && cz === tz) || (cx === tx - 1 && cz === tz) || (cx === tx && cz === tz - 1); // la moneda nunca queda encerrada
+    if (!nearSpawn && !tokenCell) {
       if (hash3(cx, cz, 1) < m.wallDensity) addBox((cx + 1) * C, H / 2, (cz + 0.5) * C, T, H, C + T);
       if (hash3(cx, cz, 2) < m.wallDensity) addBox((cx + 0.5) * C, H / 2, (cz + 1) * C, C + T, H, T);
       if (hash3(cx, cz, 3) < m.pillarChance) addBox(cx * C, H / 2, cz * C, 0.28, H, 0.28);
@@ -1849,8 +2034,8 @@ function updateInfinite(force = false) {
 }
 // Las luces fluorescentes de las Backrooms parpadean un poquito
 function flickerInfinite() {
-  if (currentMap !== 'backrooms') return;
-  INF.lights.material.color.setHex(Math.random() < 0.02 ? 0xb8b090 : 0xfff6c8);
+  if (currentMap !== 'backrooms' && currentMap !== 'level1') return;
+  INF.lights.material.color.setHex(Math.random() < 0.02 ? 0x8a8a80 : infMaterials(currentMap).light);
 }
 
 // ---------- Lobby del monstruo ----------
@@ -1878,13 +2063,18 @@ LOBBY.group.visible = false; scene.add(LOBBY.group);
     });
     const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: tex })); m.position.set(x, y, z); g.add(m);
   };
-  sign('MODO MONSTRUO', 'Toca un mapa con la mano · 2 min', '#ff2a6d', 0, 1.05, -D / 2 + 0.11, 2.4, 0.6);
-  [['backrooms', 'BACKROOMS', 'pasillos amarillos', '#e8c94a', -2], ['pool', 'CUARTOS', 'infinitos', '#7fd8ff', 0], ['park', 'SALIR', 'volver al parque', '#9aa0aa', 2]]
+  // Letrero grande: muestra el modo elegido (se redibuja)
+  LOBBY.titleCanvas = document.createElement('canvas'); LOBBY.titleCanvas.width = 768; LOBBY.titleCanvas.height = 190;
+  LOBBY.titleTex = new THREE.CanvasTexture(LOBBY.titleCanvas); LOBBY.titleTex.colorSpace = THREE.SRGBColorSpace;
+  const title = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 0.64), new THREE.MeshBasicMaterial({ map: LOBBY.titleTex }));
+  title.position.set(0, 1.08, -D / 2 + 0.11); g.add(title);
+  [['backrooms', 'NIVEL 0', 'backrooms', '#e8c94a', -2.6], ['level1', 'NIVEL 1', 'estacionamiento', '#a9b4c2', -1.3],
+   ['level2', 'NIVEL 2', 'tuberías', '#ff6a3d', 0], ['pool', 'NIVEL 37', 'poolrooms', '#7fd8ff', 1.3], ['park', 'SALIR', 'al parque', '#9aa0aa', 2.6]]
     .forEach(([id, t, sub, color, x]) => {
-      sign(t, sub, color, x, 0.55, -D / 2 + 0.12, 1.2, 0.42);
-      const pad = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.04, 0.9), new THREE.MeshBasicMaterial({ color }));
+      sign(t, sub, color, x, 0.55, -D / 2 + 0.12, 1.15, 0.4);
+      const pad = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.04, 0.85), new THREE.MeshBasicMaterial({ color }));
       pad.position.set(x, 0.02, -D / 2 + 0.85); g.add(pad);
-      LOBBY.pads.push({ id, mesh: pad, box: new THREE.Box3().setFromCenterAndSize(pad.position.clone().setY(-0.15), new THREE.Vector3(1.1, 0.9, 1.1)), cool: 0 }); // incluye bajo el suelo
+      LOBBY.pads.push({ id, mesh: pad, box: new THREE.Box3().setFromCenterAndSize(pad.position.clone().setY(-0.15), new THREE.Vector3(1.0, 0.9, 1.0)), cool: 0 }); // incluye bajo el suelo
     });
 }
 
@@ -1892,7 +2082,7 @@ function setMap(name) {
   currentMap = name;
   parkObjects.forEach(o => { o.visible = name === 'park'; });
   LOBBY.group.visible = name === 'lobby';
-  INF.group.visible = name === 'backrooms' || name === 'pool';
+  INF.group.visible = INF_MAPS.includes(name);
   sun.visible = name === 'park';
   colliders.length = 0;
   ceilingY = Infinity;
@@ -1930,24 +2120,36 @@ function goToMap(name) { // cambia de mapa y te pone en su punto de aparición
    4) Al terminar suena la victoria y todos vuelven al lobby.
    Lo controla el anfitrión (o tú si juegas solo con el muñeco).
    ========================================================================== */
-const GAME = { active: false, monsters: new Set(), endAt: 0, graceUntil: 0, resultUntil: 0, returnAt: 0, msg: '', map: '' };
+const GAME = { active: false, mode: 'monster', monsters: new Set(), it: '', immuneId: '', immuneUntil: 0, endAt: 0, graceUntil: 0, resultUntil: 0, returnAt: 0, msg: '', map: '' };
+const MODE_NAMES = { monster: 'MODO MONSTRUO', tag: 'MODO ATRAPADAS' };
+function drawLobbyTitle() {
+  const c = LOBBY.titleCanvas.getContext('2d'), w = 768, h = 190, col = GAME.mode === 'tag' ? '#ff9a2a' : '#ff2a6d';
+  c.fillStyle = '#0d0814'; c.fillRect(0, 0, w, h); c.strokeStyle = col; c.lineWidth = 10; c.strokeRect(5, 5, w - 10, h - 10);
+  c.fillStyle = col; c.textAlign = 'center'; c.font = 'bold 74px system-ui, sans-serif'; c.fillText(MODE_NAMES[GAME.mode], w / 2, 92);
+  c.fillStyle = '#cfc3e0'; c.font = '34px system-ui, sans-serif'; c.fillText('Toca un nivel con la mano para empezar · 2 min', w / 2, 150);
+  LOBBY.titleTex.needsUpdate = true;
+}
+drawLobbyTitle();
 const isBoss = () => !conns.size || isHost; // puede decidir (solo o anfitrión)
 function playerIds() {
   const ids = [myId, ...[...remotes.keys()].filter(k => k !== 'dummy')];
   if (ids.length === 1 && remotes.has('dummy')) ids.push('dummy'); // solo: el muñeco escapa
   return ids;
 }
-function requestMonsterRound() { // ir al lobby del monstruo
-  if (!isBoss()) { netSend({ t: 'lobbyReq' }); hudFlash('Pidiendo el lobby al anfitrión…'); return; }
-  const msg = { t: 'map', map: 'lobby' }; goToMap('lobby'); netSend(msg);
+function setMode(mode) { GAME.mode = mode === 'tag' ? 'tag' : 'monster'; drawLobbyTitle(); }
+function requestMode(mode = 'monster') { // ir al lobby del modo elegido
+  if (!isBoss()) { netSend({ t: 'lobbyReq', mode }); hudFlash('Pidiendo el lobby al anfitrión…'); return; }
+  setMode(mode);
+  const msg = { t: 'map', map: 'lobby', mode: GAME.mode }; goToMap('lobby'); netSend(msg);
 }
+const requestMonsterRound = () => requestMode('monster');
 function choosePad(id) {
   if (id === 'park') {
     if (!isBoss()) { netSend({ t: 'parkReq' }); return; }
     goToMap('park'); netSend({ t: 'map', map: 'park' });
     return;
   }
-  if (!isBoss()) { netSend({ t: 'roundReq', map: id }); hudFlash('Pidiendo ronda al anfitrión…'); return; }
+  if (!isBoss()) { netSend({ t: 'roundReq', map: id, mode: GAME.mode }); hudFlash('Pidiendo ronda al anfitrión…'); return; }
   startMonsterRound(id);
 }
 function startMonsterRound(map = 'backrooms') {
@@ -1955,25 +2157,45 @@ function startMonsterRound(map = 'backrooms') {
   if (ids.length < 2) { hudFlash('Se necesitan 2 jugadores (o el muñeco)'); setStatus('Modo monstruo: se necesitan al menos 2 jugadores (o añade el muñeco).', 'err'); return; }
   const pool = ids.filter(id => id !== 'dummy'); // con el muñeco solo, el monstruo eres tú
   const monster = pool[Math.floor(Math.random() * pool.length)];
-  const msg = { t: 'round', m: monster, dur: CONFIG.monsterRoundSeconds, map: map === 'pool' ? 'pool' : 'backrooms' };
+  const msg = { t: 'round', mode: GAME.mode, m: monster, dur: GAME.mode === 'tag' ? CONFIG.tagRoundSeconds : CONFIG.monsterRoundSeconds, map: INF_MAPS.includes(map) ? map : 'backrooms' };
   applyRound(msg);
   netSend(msg);
 }
 function lookOf(id) { return id === myId ? myGorilla : remotes.get(id)?.g; }
 function applyRound(m) {
   if (typeof m.m !== 'string') return;
-  for (const id of GAME.monsters) { const g = lookOf(id); if (g) setMonsterLook(g, false); }
-  GAME.map = m.map === 'pool' ? 'pool' : 'backrooms';
+  clearLooks();
+  setMode(m.mode);
+  GAME.map = INF_MAPS.includes(m.map) ? m.map : 'backrooms';
   goToMap(GAME.map);
-  GAME.monsters = new Set([m.m]);
+  GAME.monsters = new Set(GAME.mode === 'monster' ? [m.m] : []);
+  GAME.it = GAME.mode === 'tag' ? m.m : '';
+  GAME.immuneId = ''; GAME.immuneUntil = 0;
   GAME.active = true;
   GAME.graceUntil = elapsed + 5;
   GAME.endAt = GAME.graceUntil + clamp(+m.dur || CONFIG.monsterRoundSeconds, 10, 600);
   GAME.returnAt = 0;
-  const g = lookOf(m.m); if (g) setMonsterLook(g, true);
-  hudFlash(m.m === myId ? '¡ERES EL MONSTRUO!' : '¡CORRE Y ESCÓNDETE!');
-  if (m.m === myId) { haptic(0, 1, 200); haptic(1, 1, 200); }
-  setStatus(m.m === myId ? 'Modo monstruo: ¡eres el monstruo! Atrapa a todos.' : 'Modo monstruo: ¡escapa del monstruo!', 'ok');
+  const g = lookOf(m.m); if (g) setMonsterLook(g, true, GAME.mode);
+  const me = m.m === myId;
+  if (GAME.mode === 'tag') hudFlash(me ? '¡LA TRAES! Toca a alguien' : '¡CORRE! Alguien la trae');
+  else hudFlash(me ? '¡ERES EL MONSTRUO!' : '¡CORRE Y ESCÓNDETE!');
+  if (me) { haptic(0, 1, 200); haptic(1, 1, 200); }
+  setStatus(GAME.mode === 'tag' ? (me ? 'Atrapadas: ¡la traes! Pásasela a alguien.' : 'Atrapadas: ¡que no te la pasen!')
+    : (me ? 'Modo monstruo: ¡eres el monstruo! Atrapa a todos.' : 'Modo monstruo: ¡escapa del monstruo!'), 'ok');
+}
+function clearLooks() {
+  for (const id of [...GAME.monsters, GAME.it]) { const g = id && lookOf(id); if (g) setMonsterLook(g, false); }
+}
+// Atrapadas: el que la trae toca a alguien y se la pasa (el anterior queda protegido unos segundos)
+function applyTag(to, from, send) {
+  if (!GAME.active || GAME.mode !== 'tag' || GAME.it !== from || to === from) return;
+  if (send) netSend({ t: 'tag', to, from });
+  const gf = lookOf(from); if (gf) setMonsterLook(gf, false);
+  GAME.it = to; GAME.immuneId = from; GAME.immuneUntil = elapsed + 2.5;
+  const gt = lookOf(to); if (gt) setMonsterLook(gt, true, 'tag');
+  playSlap(1.2);
+  if (to === myId) { hudFlash('¡TE LA PASARON! Ahora la traes'); haptic(0, 1, 150); haptic(1, 1, 150); }
+  else if (from === myId) hudFlash('¡Se la pasaste!');
 }
 function applyCaught(id, send) {
   if (!GAME.active || GAME.monsters.has(id)) return;
@@ -1998,9 +2220,11 @@ function playVictory() {
 function endRound(winner) {
   if (!GAME.active) return;
   GAME.active = false;
-  for (const id of GAME.monsters) { const g = lookOf(id); if (g) setMonsterLook(g, false); }
-  GAME.monsters.clear();
-  GAME.msg = winner === 'monster' ? '👹 ¡El monstruo atrapó a todos!' : '🏆 ¡VICTORIA! Escaparon del monstruo';
+  const loserTag = GAME.mode === 'tag' ? GAME.it : '';
+  clearLooks();
+  GAME.monsters.clear(); GAME.it = '';
+  if (GAME.mode === 'tag') GAME.msg = loserTag === myId ? '😵 ¡Perdiste! Te quedaste con la traes' : '🏆 ¡VICTORIA! No la traías al final';
+  else GAME.msg = winner === 'monster' ? '👹 ¡El monstruo atrapó a todos!' : '🏆 ¡VICTORIA! Escaparon del monstruo';
   GAME.resultUntil = elapsed + 6;
   GAME.returnAt = elapsed + 6; // luego, de vuelta al lobby
   playVictory();
@@ -2008,6 +2232,12 @@ function endRound(winner) {
   setStatus(GAME.msg, 'ok');
 }
 const _mh = new THREE.Vector3();
+function touchesBody(rp) { // ¿alguna de mis manos toca el cuerpo de este jugador?
+  const head = rp.cur.head, sz = rp.g.size || 1;
+  _segA.set(head.x, head.y - 0.1 * sz, head.z); _segB.set(head.x, Math.max(0.05, head.y - 0.45 * sz), head.z);
+  for (let i = 0; i < 2; i++) { closestOnSegment(handWorld[i], _segA, _segB, _mh); if (handWorld[i].distanceTo(_mh) < CONFIG.handRadius + 0.18 * sz) return true; }
+  return false;
+}
 function updateMonsterMode() {
   // Lobby: tocar un mapa con la mano
   if (currentMap === 'lobby') {
@@ -2017,7 +2247,18 @@ function updateMonsterMode() {
   if (GAME.returnAt && elapsed > GAME.returnAt) { GAME.returnAt = 0; if (currentMap !== 'park') goToMap('lobby'); }
   if (!GAME.active) return;
   if (elapsed > GAME.endAt) { endRound('players'); return; }
-  if (!GAME.monsters.has(myId) || elapsed < GAME.graceUntil) return;
+  if (elapsed < GAME.graceUntil) return;
+  if (GAME.mode === 'tag') {
+    if (GAME.it !== myId) return;
+    // La traigo: si mi mano toca a alguien (que no esté protegido), se la paso
+    for (const rp of remotes.values()) {
+      const id = rp.id;
+      if (!rp.hasState || !playerIds().includes(id) || (id === GAME.immuneId && elapsed < GAME.immuneUntil)) continue;
+      if (touchesBody(rp)) { applyTag(id, myId, id !== 'dummy'); haptic(0, 1, 80); haptic(1, 1, 80); return; }
+    }
+    return;
+  }
+  if (!GAME.monsters.has(myId)) return;
   // Soy monstruo: si mi mano toca a alguien que no es monstruo, lo atrapo
   for (const rp of remotes.values()) {
     const id = rp.id;
@@ -2030,7 +2271,8 @@ function updateMonsterMode() {
     }
   }
 }
-document.getElementById('btnMonster').addEventListener('click', () => { ensureAudio(); requestMonsterRound(); });
+document.getElementById('btnMonster').addEventListener('click', () => { ensureAudio(); requestMode('monster'); });
+document.getElementById('btnTag').addEventListener('click', () => { ensureAudio(); requestMode('tag'); });
 
 /* ============================================================================
    COMPUTADORA GAMER
@@ -2088,7 +2330,7 @@ function applyMyColor(hex) {
   // Teclado
   box(0.66, 0.016, 0.33, black, 0, 0.405, 0.0);
   const rows = [
-    ['SALA:2', 'COLOR:2', 'MONSTRUO:4', 'SALIR:2'],
+    ['SALA:2', 'COLOR:2', 'SKINS:2', 'MODOS:2', 'SALIR:2'],
     ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'],
     ['Q', 'W', 'E', 'R', 'T', 'Y', 'U', 'I', 'O', 'P'],
     ['A', 'S', 'D', 'F', 'G', 'H', 'J', 'K', 'L', 'BORRAR:1'],
@@ -2139,8 +2381,7 @@ function pressKey(k, hand) {
   pcClick();
   if (hand >= 0) haptic(hand, 0.25, 20);
   const L = k.label;
-  if (L === 'SALA' || L === 'COLOR') PC.mode = L;
-  else if (L === 'MONSTRUO') requestMonsterRound();
+  if (['SALA', 'COLOR', 'SKINS', 'MODOS'].includes(L)) PC.mode = L;
   else if (L === 'SALIR') { resetNet(); setStatus('Saliste de la sala.'); }
   else if (PC.mode === 'SALA') {
     if (L === 'BORRAR') PC.code = PC.code.slice(0, -1);
@@ -2150,6 +2391,15 @@ function pressKey(k, hand) {
   } else if (PC.mode === 'COLOR') {
     if (L === 'R' || L === 'G' || L === 'B') PC.comp = 'RGB'.indexOf(L);
     else if (/^[0-9]$/.test(L)) { PC.rgb[PC.comp] = +L; applyMyColor(rgbToHex(PC.rgb)); }
+  } else if (PC.mode === 'SKINS') {
+    // 1-9 y 0 eligen la skin 1-10; Q y W las 11-12. ENTRAR compra o se la pone. P compra el pase.
+    const idx = /^[1-9]$/.test(L) ? +L - 1 : L === '0' ? 9 : L === 'Q' ? 10 : L === 'W' ? 11 : -1;
+    if (idx >= 0 && idx < SKINS.length) PC.sel = idx;
+    else if (L === 'ENTRAR') buySkin(SKINS[PC.sel || 0].id);
+    else if (L === 'P') buyPass();
+  } else if (PC.mode === 'MODOS') {
+    if (L === '1') requestMode('monster');
+    else if (L === '2') requestMode('tag');
   }
   PC.dirty = true;
 }
@@ -2160,24 +2410,46 @@ function drawPCScreen() {
   c.fillStyle = grd; c.fillRect(0, 0, W, H);
   c.textAlign = 'left'; c.textBaseline = 'alphabetic';
   // pestañas
-  [['SALA', 20], ['COLOR', 180]].forEach(([t, x]) => {
+  [['SALA', 14], ['COLOR', 134], ['SKINS', 254], ['MODOS', 374]].forEach(([t, x]) => {
     const on = PC.mode === t;
-    c.fillStyle = on ? '#4fd1ff' : '#1f2738'; c.fillRect(x, 16, 140, 44);
-    c.fillStyle = on ? '#071018' : '#8fa3c0'; c.font = 'bold 26px system-ui, sans-serif'; c.fillText(t, x + 20, 48);
+    c.fillStyle = on ? '#4fd1ff' : '#1f2738'; c.fillRect(x, 16, 112, 44);
+    c.fillStyle = on ? '#071018' : '#8fa3c0'; c.font = 'bold 22px system-ui, sans-serif'; c.fillText(t, x + 12, 46);
   });
-  c.fillStyle = '#c77dff'; c.font = 'bold 22px system-ui, sans-serif'; c.textAlign = 'right'; c.fillText('SLAP·OS', W - 20, 46); c.textAlign = 'left';
+  c.fillStyle = '#ffd54a'; c.font = 'bold 22px system-ui, sans-serif'; c.textAlign = 'right'; c.fillText(`🪙 ${ECO.coins}`, W - 16, 46); c.textAlign = 'left';
   const blink = Math.floor(elapsed * 2) % 2 === 0;
   if (PC.mode === 'SALA') {
     c.fillStyle = '#8fa3c0'; c.font = '24px system-ui, sans-serif'; c.fillText('CÓDIGO DE SALA:', 24, 110);
     c.fillStyle = '#ffffff'; c.font = 'bold 54px monospace'; c.fillText(PC.code + (blink ? '_' : ' '), 24, 172);
     c.fillStyle = '#7ee787'; c.font = '22px system-ui, sans-serif';
     c.fillText('ENTRAR = unirte (si no existe, se crea)', 24, 218);
-    c.fillText('SALIR = salir · MONSTRUO = ir al lobby de mapas', 24, 248);
+    c.fillText('SALIR = salir de la sala · MODOS = monstruo/atrapadas', 24, 248);
     const st = (ui.status.textContent || '').slice(0, 96);
     c.fillStyle = '#ffdd66'; c.font = '20px system-ui, sans-serif';
     c.fillText(st.slice(0, 48), 24, 296); c.fillText(st.slice(48), 24, 322);
     const players = 1 + [...remotes.keys()].filter(k => k !== 'dummy').length;
     c.fillStyle = '#8fa3c0'; c.fillText(roomCode ? `Sala: ${roomCode.toUpperCase()} · Jugadores: ${players}` : 'Sin sala', 24, 360);
+  } else if (PC.mode === 'SKINS') {
+    c.font = '19px system-ui, sans-serif'; c.fillStyle = '#8fa3c0';
+    c.fillText('1-9, 0, Q, W = elegir · ENTRAR = comprar/usar · P = pase', 18, 92);
+    const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', 'Q', 'W'];
+    SKINS.forEach((sk, n) => {
+      const x = 18 + (n % 2) * 310, y = 124 + Math.floor(n / 2) * 40, sel = (PC.sel || 0) === n;
+      if (sel) { c.fillStyle = '#24405a'; c.fillRect(x - 6, y - 26, 300, 36); }
+      c.fillStyle = ECO.skin === sk.id ? '#7ee787' : owns(sk.id) ? '#ffffff' : '#c9b6e4';
+      c.font = 'bold 22px system-ui, sans-serif';
+      c.fillText(`${keys[n]}  ${sk.name}`, x, y);
+      c.textAlign = 'right'; c.font = '19px system-ui, sans-serif';
+      c.fillText(ECO.skin === sk.id ? '✓ puesta' : owns(sk.id) ? 'tuya' : sk.pass ? (ECO.pass ? 'tuya' : '⭐ pase') : `🪙${sk.price}`, x + 288, y);
+      c.textAlign = 'left';
+    });
+    c.fillStyle = ECO.pass ? '#7ee787' : '#c77dff'; c.font = 'bold 20px system-ui, sans-serif';
+    c.fillText(ECO.pass ? '⭐ Pase de juego: desbloqueado' : `⭐ Pase de juego: 🪙${CONFIG.passPrice} (tecla P)`, 18, 372);
+  } else if (PC.mode === 'MODOS') {
+    c.fillStyle = '#ff2a6d'; c.font = 'bold 34px system-ui, sans-serif'; c.fillText('1  MODO MONSTRUO', 28, 140);
+    c.fillStyle = '#cfc3e0'; c.font = '20px system-ui, sans-serif'; c.fillText('Uno al azar es el monstruo y atrapa a todos (se contagia)', 70, 172);
+    c.fillStyle = '#ff9a2a'; c.font = 'bold 34px system-ui, sans-serif'; c.fillText('2  MODO ATRAPADAS', 28, 240);
+    c.fillStyle = '#cfc3e0'; c.font = '20px system-ui, sans-serif'; c.fillText('Uno la trae y la pasa tocando. Pierde quien la tenga al final', 70, 272);
+    c.fillStyle = '#8fa3c0'; c.fillText('Luego, en el lobby, eliges el nivel de Backrooms con la mano', 28, 340);
   } else {
     c.fillStyle = '#8fa3c0'; c.font = '22px system-ui, sans-serif'; c.fillText('Toca R, G o B y luego un número (0-9)', 24, 102);
     ['R', 'G', 'B'].forEach((ch, n) => {
@@ -2270,10 +2542,15 @@ function loop() {
     handShown[i].copy(handWorld[i]); handShown[i].y += crouch;
     // sin recortar contra el suelo: el brazo llega exactamente a tu mano y nunca se encoge
   }
-  if (myGorilla) poseGorilla(myGorilla, headShown, camera.quaternion, handShown, handQuat, fingerCurl);
+  if (myGorilla) {
+    // tamaño chico/grande: el joystick derecho cambia tu altura y tu mono crece o se encoge igual
+    myGorilla.size = renderer.xr.isPresenting ? clamp(headTarget / CONFIG.gorillaHeadHeight, 0.5, 3) : 1;
+    poseGorilla(myGorilla, headShown, camera.quaternion, handShown, handQuat, fingerCurl);
+  }
   updateComputer(dt);
   updateInfinite();
   flickerInfinite();
+  updateToken();
 
   // 4) Remotos
   updateDummy();
@@ -2297,6 +2574,8 @@ function loop() {
 
   renderer.render(scene, camera);
 }
+setMySkin(ECO.skin); // tus brazos con tu skin
+renderShop();
 renderer.setAnimationLoop(loop);
 </script>
 </body>
