@@ -91,7 +91,7 @@
 <body>
 
 <div id="ui">
-  <h1>SLAP TAG <span>XR</span> <small style="font-size:11px;color:#8a93a3">v35</small></h1>
+  <h1>SLAP TAG <span>XR</span> <small style="font-size:11px;color:#8a93a3">v36</small></h1>
   <input id="roomInput" placeholder="Código de sala (ej. mono42)" maxlength="20" autocomplete="off">
   <div class="row">
     <button id="btnCreate">Crear sala</button>
@@ -1545,7 +1545,7 @@ function drawHUD() {
   if (elapsed < hudNext) return;
   hudNext = elapsed + 0.15;
   const players = 1 + [...remotes.keys()].filter(k => k !== 'dummy').length;
-  const l0 = 'v35 · ';
+  const l0 = 'v36 · ';
   const l1 = l0 + (roomCode ? `Sala: ${roomCode}  ·  Jugadores: ${players}` : 'Sin sala (modo solo)');
   let l2 = `Vel: ${loco.vel.length().toFixed(1)} m/s  ${loco.touching[0] || loco.touching[1] ? '· agarrado' : ''}`;
   if (GAME.active) {
@@ -1730,7 +1730,7 @@ ui.create.addEventListener('click', createRoom);
 /* ---------- Auto-actualización ----------
    GitHub Pages y el navegador del Quest guardan versiones viejas de la página.
    Al abrir (y cada minuto fuera de VR) revisamos si hay una versión más nueva y recargamos. */
-const MY_VERSION = 35;
+const MY_VERSION = 36;
 async function checkUpdate() {
   if (renderer.xr.isPresenting) return;
   try {
@@ -2267,7 +2267,7 @@ function loop() {
   headShown.copy(rig.position).add(headL); headShown.y += crouch;
   for (let i = 0; i < 2; i++) {
     handShown[i].copy(handWorld[i]); handShown[i].y += crouch;
-    pushOutSphere(handShown[i], CONFIG.handRadius, _hsPush, _hsN); // y nunca atraviesa suelo ni paredes
+    // sin recortar contra el suelo: el brazo llega exactamente a tu mano y nunca se encoge
   }
   if (myGorilla) poseGorilla(myGorilla, headShown, camera.quaternion, handShown, handQuat, fingerCurl);
   updateComputer(dt);
