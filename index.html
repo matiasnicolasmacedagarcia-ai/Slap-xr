@@ -91,7 +91,7 @@
 <body>
 
 <div id="ui">
-  <h1>SLAP TAG <span>XR</span> <small style="font-size:11px;color:#8a93a3">v19</small></h1>
+  <h1>SLAP TAG <span>XR</span> <small style="font-size:11px;color:#8a93a3">v20</small></h1>
   <input id="roomInput" placeholder="Código de sala (ej. mono42)" maxlength="20" autocomplete="off">
   <div class="row">
     <button id="btnCreate">Crear sala</button>
@@ -139,14 +139,14 @@ const CONFIG = {
   gorillaMode: true,            // true = vista baja estilo gorila (el suelo queda cerca de tus manos)
   gorillaHeadHeight: 0.45,      // m: altura de los ojos del modelo (= tu vista en VR, así el mono y sus brazos tienen tu tamaño)
   vrHeadHeight: 0.45,           // m: altura de tu vista dentro del juego (siempre abajo, casi a ras del suelo)
-  vrFloorReach: 0.49,           // el suelo queda a esta fracción de la altura de tus ojos: 0.49 ≈ 5 cm debajo de tus muñecas con los brazos colgando
+  vrFloorHeight: 0.2,           // m reales: el suelo del juego queda 20 cm sobre tu suelo real (casi el piso, con espacio para empujar)
   floorStickSpeed: 0.3,         // m/s: joystick IZQUIERDO arriba/abajo = subir/bajar el suelo (se guarda)
-  pushBoost: 2.2,               // compensa que te encogemos: cuánto impulso dan tus empujones en VR
+  pushBoost: 3.6,               // compensa que te encogemos: cuánto impulso dan tus empujones en VR
   handScale: 1.4,               // tamaño de las manos con dedos
   showOwnArms: true,            // ver tus propios brazos de gorila en primera persona
   armThickness: 0.052,          // grosor de los brazos (m, antes de escalar al tamaño del mono)
-  upperArmLength: 0.27,         // m: hombro → codo
-  forearmLength: 0.29,          // m: codo → mano (si la mano está más lejos, el brazo se estira)
+  upperArmLength: 0.36,         // m: hombro → codo (brazos largos de gorila)
+  forearmLength: 0.38,          // m: codo → mano
   furDarkness: 0,               // 0 = color del jugador puro, 1 = pelaje casi negro
   outline: 0,                   // grosor de contorno (0 = sin contorno)
   desktopWalkSpeed: 3.5,        // sólo modo escritorio
@@ -201,7 +201,7 @@ const CONFIG = {
   // ---------- Varios ----------
   sound: true,                  // sonido sintetizado de "slap"
   dummyAtStart: true,           // el muñeco de prueba aparece solo al cargar
-  pcScale: 0.55,                // tamaño de la computadora (teclado ≈ a la altura de tu cintura real)
+  pcScale: 0.62,                // tamaño de la computadora (teclado ≈ a la altura de tu cintura real)
 };
 
 /* ============================================================================
@@ -722,7 +722,7 @@ function applyHeight(on, eye = heightMeasure.eye) {
   const vr = CONFIG.gorillaMode && on;
   if (!vr) { view.scale.setScalar(1); view.position.y = 0; return; }
   heightMeasure.eye = eye;
-  const floorReal = clamp(eye * CONFIG.vrFloorReach + floorAdj, 0.1, eye - 0.3); // altura real donde tocas el suelo
+  const floorReal = clamp(CONFIG.vrFloorHeight + floorAdj, 0, eye - 0.3); // altura real donde tocas el suelo
   const contact = CONFIG.handRadius;
   const s = (CONFIG.vrHeadHeight - contact) / (eye - floorReal);
   view.scale.setScalar(s);
@@ -1469,7 +1469,7 @@ function drawHUD() {
   if (elapsed < hudNext) return;
   hudNext = elapsed + 0.15;
   const players = 1 + [...remotes.keys()].filter(k => k !== 'dummy').length;
-  const l0 = 'v19 · ';
+  const l0 = 'v20 · ';
   const l1 = l0 + (roomCode ? `Sala: ${roomCode}  ·  Jugadores: ${players}` : 'Sin sala (modo solo)');
   const l2 = `Vel: ${loco.vel.length().toFixed(1)} m/s  ${loco.touching[0] || loco.touching[1] ? '· agarrado' : ''}`;
   const hands = renderer.xr.isPresenting
