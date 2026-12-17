@@ -91,7 +91,7 @@
 <body>
 
 <div id="ui">
-  <h1>SLAP TAG <span>XR</span> <small style="font-size:11px;color:#8a93a3">v28</small></h1>
+  <h1>SLAP TAG <span>XR</span> <small style="font-size:11px;color:#8a93a3">v29</small></h1>
   <input id="roomInput" placeholder="Código de sala (ej. mono42)" maxlength="20" autocomplete="off">
   <div class="row">
     <button id="btnCreate">Crear sala</button>
@@ -105,7 +105,7 @@
     <ul>
       <li><b>VR:</b> empuja el suelo/cajas con las manos para moverte y saltar. Golpea a otros con la mano rápida. Dedos: gatillo = índice, grip = los otros dedos, tocar A/B/X/Y = pulgar.</li>
       <li><b>Altura:</b> joystick DERECHO abajo = más bajo, arriba = más alto. Los brazos se ajustan solos para que siempre alcances el suelo. Se guarda.</li>
-      <li><b>Modo monstruo:</b> botón del panel o tecla MONSTRUO de la computadora. Un jugador al azar es el monstruo y tiene 2 min para atrapar a todos tocándolos.</li>
+      <li><b>Modo monstruo:</b> botón del panel o tecla MONSTRUO de la computadora → vas al lobby. Toca BACKROOMS o CUARTOS con la mano para empezar. Un jugador al azar es el monstruo: 5 s de ventaja y 2 min para atrapar a todos tocándolos. Al final suena la victoria y vuelves al lobby.</li>
       <li><b>Computadora:</b> a tu derecha al aparecer. Toca las teclas con la punta del índice: SALA (código + ENTRAR) o COLOR (R/G/B + número).</li>
       <li><b>Escritorio (pruebas):</b> clic en la escena para capturar el ratón, WASD mover, Espacio saltar, clic izq./der. = golpe mano der./izq. (o F / Q). Esc libera el ratón.</li>
     </ul>
@@ -137,7 +137,9 @@ const CONFIG = {
   maxCorrectionPerFrame: 0.35,  // límite de desplazamiento por empuje en un frame (evita teletransportes)
   bodyRadius: 0.22,             // radio de la esfera de los pies/cuerpo
   headRadius: 0.15,             // radio de colisión de la cabeza local
-  groundFriction: 6,            // fricción horizontal al estar en el suelo
+  groundFriction: 2.5,          // fricción horizontal al estar en el suelo (baja = conservas el impulso)
+  flingMinSpeed: 0.6,           // m/s: empujón mínimo para "salir disparado" cuando tu mano frena
+  flingDrop: 0.45,              // sales disparado cuando la mano baja a esta fracción de su velocidad máxima
   gorillaMode: true,            // true = vista baja estilo gorila (el suelo queda cerca de tus manos)
   gorillaHeadHeight: 0.45,      // m: altura de los ojos del modelo (= tu vista en VR, así el mono y sus brazos tienen tu tamaño)
   vrHeadHeight: 0.45,           // m: altura de tu vista dentro del juego (siempre abajo, casi a ras del suelo)
@@ -334,7 +336,8 @@ const BOXES = [
   { pos: [5.5, 2.5, -6.5],size: [1.5, 5, 1.5],   color: 0x5d4037 },
   { pos: [-5, 0.4, 1.5],  size: [3, 0.8, 3],     color: 0xa1887f },
 ];
-const colliders = []; // THREE.Box3[]
+const colliders = []; // THREE.Box3[] (cambian según el mapa)
+const parkObjects = [floor, grid];   // lo que sólo se ve en el mapa del parque
 for (const b of BOXES) {
   const m = new THREE.Mesh(
     new THREE.BoxGeometry(...b.size),
@@ -343,16 +346,20 @@ for (const b of BOXES) {
   m.position.fromArray(b.pos);
   m.add(new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry), new THREE.LineBasicMaterial({ color: 0x3e2723 })));
   scene.add(m);
+  parkObjects.push(m);
   colliders.push(new THREE.Box3().setFromObject(m));
 }
+const parkColliders = colliders.slice();
 
 /* ---------- Colisión esfera vs mundo (suelo infinito + cajas AABB) ----------
    Devuelve la penetración más profunda (>0 = atravesando, <0 = distancia libre)
    y escribe en outNormal la normal de empuje hacia fuera. */
+let ceilingY = Infinity; // techo (mapas cerrados)
 const _scp = new THREE.Vector3(), _sdf = new THREE.Vector3();
 function sphereContact(c, r, outNormal) {
   let best = r - c.y; // suelo en y = 0
   outNormal.set(0, 1, 0);
+  if (ceilingY < Infinity && c.y + r - ceilingY > best) { best = c.y + r - ceilingY; outNormal.set(0, -1, 0); }
   for (const b of colliders) {
     _scp.copy(c).clamp(b.min, b.max);
     _sdf.subVectors(c, _scp);
@@ -834,7 +841,8 @@ const loco = {
   anchors: [new THREE.Vector3(), new THREE.Vector3()],
   normals: [new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 1, 0)],
   prevLocal: [new THREE.Vector3(), new THREE.Vector3()],
-  prevDepth: [-1, -1], // profundidad de cada mano en el frame anterior (<0 = fuera) // normal de la superficie que toca cada mano
+  prevDepth: [-1, -1], // profundidad de cada mano en el frame anterior (<0 = fuera)
+  peak: 0, peakTime: 0, peakVel: new THREE.Vector3(), // normal de la superficie que toca cada mano
   hist: Array.from({ length: CONFIG.velocityHistoryFrames }, () => new THREE.Vector3()),
   histTime: new Float32Array(CONFIG.velocityHistoryFrames),
   histCount: 0, histIdx: 0,
@@ -914,11 +922,13 @@ function updateLocomotion(dt) {
   // 4) Historial de velocidad / impulso al soltar
   const anyNow = nowTouch[0] || nowTouch[1];
   const N = CONFIG.velocityHistoryFrames;
+  let fling = false;
   if (anyNow) {
-    if (!wasTouching) { loco.histCount = 0; loco.histIdx = 0; }
+    if (!wasTouching) { loco.histCount = 0; loco.histIdx = 0; loco.peak = 0; }
     loco.vel.set(0, 0, 0);
     // Desplazamiento causado por tus manos (sin el resbalón de pared, que no debe contar)
     _tv.subVectors(rig.position, _start).sub(_slide);
+    const curSpeed = _tv.length() / dt;
     // Sólo guardamos frames en los que de verdad te empujaste (>0.5 mm),
     // para que despegar la mano despacio no "mate" el salto.
     if ((stuck || freshPush) && _tv.length() > 0.0005) {
@@ -928,6 +938,13 @@ function updateLocomotion(dt) {
       loco.histIdx = (loco.histIdx + 1) % N;
       loco.histCount = Math.min(N, loco.histCount + 1);
       const sp = _tv.length();
+      // Guardamos el momento más rápido del empujón (promedio de los últimos frames)
+      if (sp > loco.peak) {
+        loco.peak = sp; loco.peakTime = elapsed;
+        loco.peakVel.set(0, 0, 0);
+        for (let k = 0; k < loco.histCount; k++) loco.peakVel.add(loco.hist[k]);
+        loco.peakVel.divideScalar(loco.histCount);
+      }
       for (let i = 0; i < 2; i++) {
         if (nowTouch[i] && sp > CONFIG.hapticPushSpeed && elapsed - loco.lastPushHaptic[i] > 0.1) {
           haptic(i, CONFIG.hapticPushIntensity * Math.min(1.5, sp / CONFIG.hapticPushSpeed), CONFIG.hapticPushMs);
@@ -935,10 +952,16 @@ function updateLocomotion(dt) {
         }
       }
     }
-  } else if (wasTouching) {
+    // Como en Gorilla Tag: tras un empujón fuerte, cuando tu mano frena tu cuerpo
+    // SIGUE volando con la velocidad máxima (no se queda pegado a la mano).
+    if (stuck && loco.peak > CONFIG.flingMinSpeed && curSpeed < loco.peak * CONFIG.flingDrop) fling = true;
+  }
+  if (fling || (!anyNow && wasTouching)) {
     loco.vel.set(0, 0, 0);
     let used = 0;
-    for (let k = 0; k < loco.histCount; k++) {
+    if (loco.peak > CONFIG.flingMinSpeed && elapsed - loco.peakTime < CONFIG.pushMemory) {
+      loco.vel.copy(loco.peakVel); used = 1;
+    } else for (let k = 0; k < loco.histCount; k++) {
       if (elapsed - loco.histTime[k] > CONFIG.pushMemory) continue; // empujes viejos no cuentan
       loco.vel.add(loco.hist[k]); used++;
     }
@@ -946,7 +969,12 @@ function updateLocomotion(dt) {
       loco.vel.divideScalar(used).multiplyScalar(CONFIG.jumpMultiplier * (renderer.xr.isPresenting ? CONFIG.pushBoost : 1) * (GAME.monsters.has(myId) ? CONFIG.monsterPushBoost : 1));
       if (loco.vel.length() > CONFIG.maxSpeed) loco.vel.setLength(CONFIG.maxSpeed);
     }
-    loco.histCount = 0;
+    loco.histCount = 0; loco.peak = 0;
+    if (fling) {
+      // soltar ambas manos; no se vuelven a agarrar hasta salir de la superficie
+      nowTouch[0] = nowTouch[1] = false;
+      loco.prevDepth[0] = loco.prevDepth[1] = 1;
+    }
   }
   loco.touching[0] = nowTouch[0];
   loco.touching[1] = nowTouch[1];
@@ -1509,12 +1537,14 @@ function drawHUD() {
   if (elapsed < hudNext) return;
   hudNext = elapsed + 0.15;
   const players = 1 + [...remotes.keys()].filter(k => k !== 'dummy').length;
-  const l0 = 'v28 · ';
+  const l0 = 'v29 · ';
   const l1 = l0 + (roomCode ? `Sala: ${roomCode}  ·  Jugadores: ${players}` : 'Sin sala (modo solo)');
   let l2 = `Vel: ${loco.vel.length().toFixed(1)} m/s  ${loco.touching[0] || loco.touching[1] ? '· agarrado' : ''}`;
   if (GAME.active) {
     const left = Math.max(0, GAME.endAt - elapsed), mm = Math.floor(left / 60), ss = String(Math.floor(left % 60)).padStart(2, '0');
-    l2 = `${GAME.monsters.has(myId) ? '👹 ERES EL MONSTRUO' : '🏃 ¡ESCAPA!'}  ${mm}:${ss}`;
+    l2 = elapsed < GAME.graceUntil
+      ? `${GAME.monsters.has(myId) ? '👹 Sales en' : '🏃 ¡Escóndete!'} ${Math.ceil(GAME.graceUntil - elapsed)}…`
+      : `${GAME.monsters.has(myId) ? '👹 ERES EL MONSTRUO' : '🏃 ¡ESCAPA!'}  ${mm}:${ss}`;
   } else if (elapsed < GAME.resultUntil) l2 = GAME.msg;
   const hands = renderer.xr.isPresenting
     ? `Manos: Izq ${handTracked[0] ? 'OK' : '—'} · Der ${handTracked[1] ? 'OK' : '—'} · Medido ${heightMeasure.done ? (heightMeasure.eye / 0.93).toFixed(2) + ' m' : '…'}`
@@ -1654,7 +1684,16 @@ function onNetMessage(m, from) {
       if (typeof m.id === 'string') applyCaught(m.id, false);
       break;
     case 'roundReq':
-      if (isHost) startMonsterRound();
+      if (isHost) startMonsterRound(m.map);
+      break;
+    case 'lobbyReq':
+      if (isHost) requestMonsterRound();
+      break;
+    case 'parkReq':
+      if (isHost) { goToMap('park'); netSend({ t: 'map', map: 'park' }); }
+      break;
+    case 'map':
+      if (['park', 'lobby'].includes(m.map)) goToMap(m.map);
       break;
   }
 }
@@ -1683,7 +1722,7 @@ ui.create.addEventListener('click', createRoom);
 /* ---------- Auto-actualización ----------
    GitHub Pages y el navegador del Quest guardan versiones viejas de la página.
    Al abrir (y cada minuto fuera de VR) revisamos si hay una versión más nueva y recargamos. */
-const MY_VERSION = 28;
+const MY_VERSION = 29;
 async function checkUpdate() {
   if (renderer.xr.isPresenting) return;
   try {
@@ -1705,29 +1744,209 @@ ui.dummy.addEventListener('click', () => { ensureAudio(); toggleDummy(!remotes.h
 if (CONFIG.dummyAtStart) toggleDummy(true); // aparece solo: el panel HTML no se ve dentro del VR
 
 /* ============================================================================
-   MODO MONSTRUO
-   Se elige un jugador AL AZAR como monstruo. Tiene monsterRoundSeconds (2 min)
-   para atrapar a los demás tocándolos con la mano. Los atrapados se vuelven
-   monstruos. Si atrapan a todos gana el monstruo; si se acaba el tiempo, ganan
-   los que escaparon. Lo empieza el anfitrión (o tú, si juegas solo con el muñeco).
+   MAPAS: parque, lobby del monstruo, Backrooms y Cuartos infinitos
+   Los mapas infinitos se generan alrededor del jugador con una semilla fija,
+   así todos los jugadores ven el mismo laberinto.
    ========================================================================== */
-const GAME = { active: false, monsters: new Set(), endAt: 0, resultUntil: 0, msg: '' };
+let currentMap = 'park';
+const MAP_NAMES = { park: 'Parque', lobby: 'Lobby del monstruo', backrooms: 'Backrooms', pool: 'Cuartos infinitos' };
+function canvasTex(w, h, draw, rx = 1, ry = 1) {
+  const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+  draw(cv.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rx, ry); t.anisotropy = 4;
+  return t;
+}
+function teleport(x, z) {
+  rig.position.set(x, 0, z); loco.vel.set(0, 0, 0);
+  loco.touching[0] = loco.touching[1] = false; loco.prevDepth[0] = loco.prevDepth[1] = 1;
+  DUMMY_POS[0] = x; DUMMY_POS[2] = z - 1.4; // el muñeco te acompaña
+}
+
+// ---------- Mapas infinitos ----------
+const INF = { group: new THREE.Group(), C: 2.0, H: 1.3, R: 6, cell: '', kind: '', mats: {} };
+INF.group.visible = false; scene.add(INF.group);
+{
+  const n = (2 * INF.R + 1) ** 2;
+  INF.walls = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial(), n * 3);
+  INF.lights = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.7, 0.45).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xfffbe6 }), n);
+  INF.floor = new THREE.Mesh(new THREE.PlaneGeometry(64, 64).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ roughness: 1 }));
+  INF.ceil = new THREE.Mesh(new THREE.PlaneGeometry(64, 64).rotateX(Math.PI / 2), new THREE.MeshStandardMaterial({ roughness: 1 }));
+  INF.walls.frustumCulled = INF.lights.frustumCulled = false;
+  INF.group.add(INF.floor, INF.ceil, INF.walls, INF.lights);
+  INF.light = new THREE.PointLight(0xfff2c0, 1.2, 6, 1.5); INF.group.add(INF.light);
+}
+function infMaterials(kind) {
+  if (INF.mats[kind]) return INF.mats[kind];
+  const tiles = 64 / 0.5; // azulejo de 0.5 m (el suelo se mueve de 2 en 2 m: no "patina")
+  let m;
+  if (kind === 'backrooms') {
+    m = {
+      wall: canvasTex(128, 128, (c, w, h) => { c.fillStyle = '#c9b45a'; c.fillRect(0, 0, w, h);
+        for (let x = 0; x < w; x += 16) { c.fillStyle = 'rgba(120,100,30,0.18)'; c.fillRect(x, 0, 3, h); }
+        c.fillStyle = 'rgba(255,240,170,0.15)'; for (let i = 0; i < 60; i++) c.fillRect(Math.random() * w, Math.random() * h, 2, 2); }),
+      floor: canvasTex(128, 128, (c, w, h) => { c.fillStyle = '#8f7d3e'; c.fillRect(0, 0, w, h);
+        for (let i = 0; i < 900; i++) { c.fillStyle = Math.random() < 0.5 ? 'rgba(60,50,20,0.25)' : 'rgba(190,170,90,0.2)'; c.fillRect(Math.random() * w, Math.random() * h, 2, 2); } }, tiles / 2, tiles / 2),
+      ceil: canvasTex(128, 128, (c, w, h) => { c.fillStyle = '#d9d2ae'; c.fillRect(0, 0, w, h); c.strokeStyle = '#a39a74'; c.lineWidth = 3; c.strokeRect(0, 0, w, h); }, tiles, tiles),
+      bg: 0x8a7a3a, fog: [0.4, 9], wallDensity: 0.45, pillarChance: 0.0, lightChance: 0.75, light: 0xfff6c8,
+    };
+  } else {
+    m = {
+      wall: canvasTex(128, 128, (c, w, h) => { c.fillStyle = '#eef4f6'; c.fillRect(0, 0, w, h); c.strokeStyle = '#b9c9d0'; c.lineWidth = 2;
+        for (let x = 0; x <= w; x += 32) { c.beginPath(); c.moveTo(x, 0); c.lineTo(x, h); c.stroke(); c.beginPath(); c.moveTo(0, x); c.lineTo(w, x); c.stroke(); } }),
+      floor: canvasTex(128, 128, (c, w, h) => { c.fillStyle = '#f4f8fa'; c.fillRect(0, 0, w, h); c.strokeStyle = '#a9bcc4'; c.lineWidth = 3;
+        for (let x = 0; x <= w; x += 32) { c.beginPath(); c.moveTo(x, 0); c.lineTo(x, h); c.stroke(); c.beginPath(); c.moveTo(0, x); c.lineTo(w, x); c.stroke(); } }, tiles / 2, tiles / 2),
+      ceil: canvasTex(64, 64, (c, w, h) => { c.fillStyle = '#ffffff'; c.fillRect(0, 0, w, h); c.strokeStyle = '#d5e1e6'; c.strokeRect(0, 0, w, h); }, tiles, tiles),
+      bg: 0xcfe6ee, fog: [0.5, 12], wallDensity: 0.12, pillarChance: 0.4, lightChance: 0.35, light: 0xe8fbff,
+    };
+  }
+  return (INF.mats[kind] = m);
+}
+function hash3(x, z, k) {
+  let h = (Math.imul(x, 374761393) + Math.imul(z, 668265263) + Math.imul(k, 1442695041)) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177); h ^= h >>> 16;
+  return (h >>> 0) / 4294967296;
+}
+const _im = new THREE.Matrix4(), _iq = new THREE.Quaternion(), _ip = new THREE.Vector3(), _is = new THREE.Vector3();
+function updateInfinite(force = false) {
+  if (currentMap !== 'backrooms' && currentMap !== 'pool') return;
+  const C = INF.C, H = INF.H, R = INF.R, m = infMaterials(currentMap);
+  const pcx = Math.floor(rig.position.x / C), pcz = Math.floor(rig.position.z / C), key = pcx + ',' + pcz;
+  INF.light.position.set(rig.position.x, H - 0.1, rig.position.z);
+  if (!force && key === INF.cell) return;
+  INF.cell = key;
+  // suelo y techo siguen al jugador (en múltiplos de C para que la textura no se mueva)
+  INF.floor.position.set(pcx * C, 0, pcz * C); INF.ceil.position.set(pcx * C, H, pcz * C);
+  colliders.length = 0;
+  let nw = 0, nl = 0;
+  const addBox = (cx, cy, cz, sx, sy, sz) => {
+    _im.compose(_ip.set(cx, cy, cz), _iq, _is.set(sx, sy, sz)); INF.walls.setMatrixAt(nw++, _im);
+    colliders.push(new THREE.Box3(new THREE.Vector3(cx - sx / 2, cy - sy / 2, cz - sz / 2), new THREE.Vector3(cx + sx / 2, cy + sy / 2, cz + sz / 2)));
+  };
+  const T = 0.12; // grosor de pared
+  for (let cx = pcx - R; cx <= pcx + R; cx++) for (let cz = pcz - R; cz <= pcz + R; cz++) {
+    const nearSpawn = Math.abs(cx) <= 1 && Math.abs(cz) <= 1; // zona libre donde aparecen todos
+    if (!nearSpawn) {
+      if (hash3(cx, cz, 1) < m.wallDensity) addBox((cx + 1) * C, H / 2, (cz + 0.5) * C, T, H, C + T);
+      if (hash3(cx, cz, 2) < m.wallDensity) addBox((cx + 0.5) * C, H / 2, (cz + 1) * C, C + T, H, T);
+      if (hash3(cx, cz, 3) < m.pillarChance) addBox(cx * C, H / 2, cz * C, 0.28, H, 0.28);
+    }
+    if (hash3(cx, cz, 4) < m.lightChance) {
+      _im.compose(_ip.set((cx + 0.5) * C, H - 0.005, (cz + 0.5) * C), _iq, _is.set(1, 1, 1)); INF.lights.setMatrixAt(nl++, _im);
+    }
+  }
+  INF.walls.count = nw; INF.lights.count = nl;
+  INF.walls.instanceMatrix.needsUpdate = true; INF.lights.instanceMatrix.needsUpdate = true;
+}
+// Las luces fluorescentes de las Backrooms parpadean un poquito
+function flickerInfinite() {
+  if (currentMap !== 'backrooms') return;
+  INF.lights.material.color.setHex(Math.random() < 0.02 ? 0xb8b090 : 0xfff6c8);
+}
+
+// ---------- Lobby del monstruo ----------
+const LOBBY = { group: new THREE.Group(), colliders: [], pads: [] };
+LOBBY.group.visible = false; scene.add(LOBBY.group);
+{
+  const g = LOBBY.group, W = 7, D = 7, H = 1.6;
+  const floorM = new THREE.Mesh(new THREE.PlaneGeometry(W, D).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({
+    map: canvasTex(128, 128, (c, w, h) => { c.fillStyle = '#1a1024'; c.fillRect(0, 0, w, h); c.strokeStyle = '#3d2a55'; c.lineWidth = 3; c.strokeRect(0, 0, w, h); }, 14, 14), roughness: 0.8 }));
+  g.add(floorM);
+  const wallMat = new THREE.MeshStandardMaterial({ color: 0x241634, roughness: 0.9 });
+  const neon = new THREE.MeshBasicMaterial({ color: 0xff2a6d });
+  const wall = (x, z, sx, sz) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(sx, H, sz), wallMat); m.position.set(x, H / 2, z); g.add(m);
+    const n = new THREE.Mesh(new THREE.BoxGeometry(sx + 0.01, 0.03, sz + 0.01), neon); n.position.set(x, 0.05, z); g.add(n);
+    LOBBY.colliders.push(new THREE.Box3().setFromCenterAndSize(m.position.clone(), new THREE.Vector3(sx, H, sz)));
+  };
+  wall(0, -D / 2, W, 0.2); wall(0, D / 2, W, 0.2); wall(-W / 2, 0, 0.2, D); wall(W / 2, 0, 0.2, D);
+  const lamp = new THREE.PointLight(0xff4d8d, 1.5, 9, 1.2); lamp.position.set(0, 1.4, 0); g.add(lamp);
+  const sign = (text, sub, color, x, y, z, w = 1.3, h = 0.45) => {
+    const tex = canvasTex(512, 180, (c, cw, ch) => {
+      c.fillStyle = '#0d0814'; c.fillRect(0, 0, cw, ch); c.strokeStyle = color; c.lineWidth = 8; c.strokeRect(4, 4, cw - 8, ch - 8);
+      c.fillStyle = color; c.textAlign = 'center'; c.font = 'bold 60px system-ui, sans-serif'; c.fillText(text, cw / 2, 88);
+      c.fillStyle = '#cfc3e0'; c.font = '30px system-ui, sans-serif'; c.fillText(sub, cw / 2, 140);
+    });
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: tex })); m.position.set(x, y, z); g.add(m);
+  };
+  sign('MODO MONSTRUO', 'Toca un mapa con la mano · 2 min', '#ff2a6d', 0, 1.05, -D / 2 + 0.11, 2.4, 0.6);
+  [['backrooms', 'BACKROOMS', 'pasillos amarillos', '#e8c94a', -2], ['pool', 'CUARTOS', 'infinitos', '#7fd8ff', 0], ['park', 'SALIR', 'volver al parque', '#9aa0aa', 2]]
+    .forEach(([id, t, sub, color, x]) => {
+      sign(t, sub, color, x, 0.55, -D / 2 + 0.12, 1.2, 0.42);
+      const pad = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.04, 0.9), new THREE.MeshBasicMaterial({ color }));
+      pad.position.set(x, 0.02, -D / 2 + 0.85); g.add(pad);
+      LOBBY.pads.push({ id, mesh: pad, box: new THREE.Box3().setFromCenterAndSize(pad.position.clone().setY(-0.15), new THREE.Vector3(1.1, 0.9, 1.1)), cool: 0 }); // incluye bajo el suelo
+    });
+}
+
+function setMap(name) {
+  currentMap = name;
+  parkObjects.forEach(o => { o.visible = name === 'park'; });
+  LOBBY.group.visible = name === 'lobby';
+  INF.group.visible = name === 'backrooms' || name === 'pool';
+  sun.visible = name === 'park';
+  colliders.length = 0;
+  ceilingY = Infinity;
+  if (name === 'park') {
+    colliders.push(...parkColliders);
+    scene.background.setHex(0x9cc9ef); scene.fog.color.setHex(0x9cc9ef); scene.fog.near = 25; scene.fog.far = 70;
+  } else if (name === 'lobby') {
+    colliders.push(...LOBBY.colliders);
+    scene.background.setHex(0x0d0814); scene.fog.color.setHex(0x0d0814); scene.fog.near = 4; scene.fog.far = 14;
+  } else {
+    const m = infMaterials(name);
+    INF.walls.material.map = m.wall; INF.walls.material.needsUpdate = true;
+    INF.floor.material.map = m.floor; INF.floor.material.needsUpdate = true;
+    INF.ceil.material.map = m.ceil; INF.ceil.material.needsUpdate = true;
+    INF.lights.material.color.setHex(m.light); INF.light.color.setHex(m.light);
+    scene.background.setHex(m.bg); scene.fog.color.setHex(m.bg); scene.fog.near = m.fog[0]; scene.fog.far = m.fog[1];
+    ceilingY = INF.H;
+    INF.cell = ''; updateInfinite(true);
+  }
+  hudFlash(MAP_NAMES[name] || name);
+}
+function goToMap(name) { // cambia de mapa y te pone en su punto de aparición
+  setMap(name);
+  if (name === 'park') teleport(0, 2.5);
+  else if (name === 'lobby') teleport((Math.random() - 0.5) * 2, 1.5);
+  else { const a = Math.random() * Math.PI * 2; teleport(Math.cos(a) * 0.9 + 1, Math.sin(a) * 0.9 + 1); updateInfinite(true); }
+}
+
+/* ============================================================================
+   MODO MONSTRUO
+   1) MONSTRUO (botón o tecla) → todos van al LOBBY.
+   2) En el lobby, toca un mapa con la mano → empieza la ronda en ese mapa.
+   3) Un jugador AL AZAR es el monstruo. Tras 5 s de ventaja tiene 2 min para
+      atrapar a los demás tocándolos (los atrapados se vuelven monstruos).
+   4) Al terminar suena la victoria y todos vuelven al lobby.
+   Lo controla el anfitrión (o tú si juegas solo con el muñeco).
+   ========================================================================== */
+const GAME = { active: false, monsters: new Set(), endAt: 0, graceUntil: 0, resultUntil: 0, returnAt: 0, msg: '', map: '' };
+const isBoss = () => !conns.size || isHost; // puede decidir (solo o anfitrión)
 function playerIds() {
   const ids = [myId, ...[...remotes.keys()].filter(k => k !== 'dummy')];
   if (ids.length === 1 && remotes.has('dummy')) ids.push('dummy'); // solo: el muñeco escapa
   return ids;
 }
-function requestMonsterRound() {
-  if (conns.size && !isHost) { netSend({ t: 'roundReq' }); hudFlash('Pidiendo ronda al anfitrión…'); return; }
-  startMonsterRound();
+function requestMonsterRound() { // ir al lobby del monstruo
+  if (!isBoss()) { netSend({ t: 'lobbyReq' }); hudFlash('Pidiendo el lobby al anfitrión…'); return; }
+  const msg = { t: 'map', map: 'lobby' }; goToMap('lobby'); netSend(msg);
 }
-function startMonsterRound() {
+function choosePad(id) {
+  if (id === 'park') {
+    if (!isBoss()) { netSend({ t: 'parkReq' }); return; }
+    goToMap('park'); netSend({ t: 'map', map: 'park' });
+    return;
+  }
+  if (!isBoss()) { netSend({ t: 'roundReq', map: id }); hudFlash('Pidiendo ronda al anfitrión…'); return; }
+  startMonsterRound(id);
+}
+function startMonsterRound(map = 'backrooms') {
   const ids = playerIds();
   if (ids.length < 2) { hudFlash('Se necesitan 2 jugadores (o el muñeco)'); setStatus('Modo monstruo: se necesitan al menos 2 jugadores (o añade el muñeco).', 'err'); return; }
-  // al azar; con el muñeco solo, el monstruo eres tú (el muñeco no persigue)
-  const pool = ids.filter(id => id !== 'dummy');
+  const pool = ids.filter(id => id !== 'dummy'); // con el muñeco solo, el monstruo eres tú
   const monster = pool[Math.floor(Math.random() * pool.length)];
-  const msg = { t: 'round', m: monster, dur: CONFIG.monsterRoundSeconds };
+  const msg = { t: 'round', m: monster, dur: CONFIG.monsterRoundSeconds, map: map === 'pool' ? 'pool' : 'backrooms' };
   applyRound(msg);
   netSend(msg);
 }
@@ -1735,13 +1954,17 @@ function lookOf(id) { return id === myId ? myGorilla : remotes.get(id)?.g; }
 function applyRound(m) {
   if (typeof m.m !== 'string') return;
   for (const id of GAME.monsters) { const g = lookOf(id); if (g) setMonsterLook(g, false); }
+  GAME.map = m.map === 'pool' ? 'pool' : 'backrooms';
+  goToMap(GAME.map);
   GAME.monsters = new Set([m.m]);
   GAME.active = true;
-  GAME.endAt = elapsed + clamp(+m.dur || CONFIG.monsterRoundSeconds, 10, 600);
+  GAME.graceUntil = elapsed + 5;
+  GAME.endAt = GAME.graceUntil + clamp(+m.dur || CONFIG.monsterRoundSeconds, 10, 600);
+  GAME.returnAt = 0;
   const g = lookOf(m.m); if (g) setMonsterLook(g, true);
-  hudFlash(m.m === myId ? '¡ERES EL MONSTRUO!' : '¡CORRE!');
+  hudFlash(m.m === myId ? '¡ERES EL MONSTRUO!' : '¡CORRE Y ESCÓNDETE!');
   if (m.m === myId) { haptic(0, 1, 200); haptic(1, 1, 200); }
-  setStatus(m.m === myId ? 'Modo monstruo: ¡eres el monstruo! Atrapa a todos en 2 minutos.' : 'Modo monstruo: ¡escapa del monstruo!', 'ok');
+  setStatus(m.m === myId ? 'Modo monstruo: ¡eres el monstruo! Atrapa a todos.' : 'Modo monstruo: ¡escapa del monstruo!', 'ok');
 }
 function applyCaught(id, send) {
   if (!GAME.active || GAME.monsters.has(id)) return;
@@ -1752,19 +1975,40 @@ function applyCaught(id, send) {
   else hudFlash('¡Atrapado!');
   if (playerIds().every(p => GAME.monsters.has(p))) endRound('monster');
 }
+function playVictory() {
+  if (!CONFIG.sound || !actx) return;
+  const t0 = actx.currentTime;
+  [[523.25, 0], [659.25, 0.15], [783.99, 0.3], [1046.5, 0.45], [783.99, 0.75], [1046.5, 0.9]].forEach(([f, dt], i) => {
+    const o = actx.createOscillator(), g = actx.createGain();
+    o.type = i < 4 ? 'square' : 'triangle'; o.frequency.value = f;
+    const t = t0 + dt, len = i === 5 ? 0.9 : 0.16;
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.18, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+    o.connect(g).connect(actx.destination); o.start(t); o.stop(t + len + 0.05);
+  });
+}
 function endRound(winner) {
+  if (!GAME.active) return;
   GAME.active = false;
   for (const id of GAME.monsters) { const g = lookOf(id); if (g) setMonsterLook(g, false); }
   GAME.monsters.clear();
-  GAME.msg = winner === 'monster' ? '👹 ¡El monstruo atrapó a todos!' : '🏆 ¡Escaparon! Se acabó el tiempo';
+  GAME.msg = winner === 'monster' ? '👹 ¡El monstruo atrapó a todos!' : '🏆 ¡VICTORIA! Escaparon del monstruo';
   GAME.resultUntil = elapsed + 6;
+  GAME.returnAt = elapsed + 6; // luego, de vuelta al lobby
+  playVictory();
+  haptic(0, 0.6, 300); haptic(1, 0.6, 300);
   setStatus(GAME.msg, 'ok');
 }
 const _mh = new THREE.Vector3();
 function updateMonsterMode() {
+  // Lobby: tocar un mapa con la mano
+  if (currentMap === 'lobby') {
+    for (const p of LOBBY.pads) for (let i = 0; i < 2; i++)
+      if (elapsed > p.cool && p.box.containsPoint(handWorld[i])) { p.cool = elapsed + 1.5; haptic(i, 0.6, 60); pcClick(); choosePad(p.id); }
+  }
+  if (GAME.returnAt && elapsed > GAME.returnAt) { GAME.returnAt = 0; if (currentMap !== 'park') goToMap('lobby'); }
   if (!GAME.active) return;
   if (elapsed > GAME.endAt) { endRound('players'); return; }
-  if (!GAME.monsters.has(myId)) return;
+  if (!GAME.monsters.has(myId) || elapsed < GAME.graceUntil) return;
   // Soy monstruo: si mi mano toca a alguien que no es monstruo, lo atrapo
   for (const rp of remotes.values()) {
     const id = rp.id;
@@ -1805,6 +2049,7 @@ function applyMyColor(hex) {
 {
   const g = PC.group;
   g.position.copy(PC_POS); g.rotation.y = PC_ROT; g.scale.setScalar(CONFIG.pcScale);
+  parkObjects.push(g);
   scene.add(g);
   const dark = new THREE.MeshStandardMaterial({ color: 0x1b1e26, roughness: 0.6, metalness: 0.2 });
   const black = new THREE.MeshStandardMaterial({ color: 0x0b0c10, roughness: 0.4 });
@@ -1918,7 +2163,7 @@ function drawPCScreen() {
     c.fillStyle = '#ffffff'; c.font = 'bold 54px monospace'; c.fillText(PC.code + (blink ? '_' : ' '), 24, 172);
     c.fillStyle = '#7ee787'; c.font = '22px system-ui, sans-serif';
     c.fillText('ENTRAR = unirte (si no existe, se crea)', 24, 218);
-    c.fillText('SALIR = salir · MONSTRUO = ronda de 2 min', 24, 248);
+    c.fillText('SALIR = salir · MONSTRUO = ir al lobby de mapas', 24, 248);
     const st = (ui.status.textContent || '').slice(0, 96);
     c.fillStyle = '#ffdd66'; c.font = '20px system-ui, sans-serif';
     c.fillText(st.slice(0, 48), 24, 296); c.fillText(st.slice(48), 24, 322);
@@ -1947,7 +2192,7 @@ function updateComputer(dt) {
   const hue = (elapsed * 0.15) % 1;
   PC.rgbMats.forEach((m, n) => m.color.setHSL((hue + n * 0.12) % 1, 1, 0.55));
   // Teclas: punta del índice de cada mano
-  if (myGorilla && rig.position.distanceTo(PC_POS) < 2.5) {
+  if (myGorilla && currentMap === 'park' && rig.position.distanceTo(PC_POS) < 2.5) {
     for (let i = 0; i < 2; i++) {
       myGorilla.handRigs[i].fingers[0].tip.getWorldPosition(_tip);
       for (const k of PC.keys) {
@@ -1964,6 +2209,12 @@ function updateComputer(dt) {
 const _ray = new THREE.Raycaster(), _center = new THREE.Vector2(0, 0);
 function desktopKeyClick() {
   _ray.setFromCamera(_center, camera);
+  if (currentMap === 'lobby') {
+    const ph = _ray.intersectObjects(LOBBY.pads.map(p => p.mesh), false)[0];
+    if (ph && ph.distance < 4) { const p = LOBBY.pads.find(p => p.mesh === ph.object); if (p && elapsed > p.cool) { p.cool = elapsed + 1.5; pcClick(); choosePad(p.id); } return true; }
+    return false;
+  }
+  if (currentMap !== 'park') return false;
   const hit = _ray.intersectObjects(PC.keys.map(k => k.mesh), false)[0];
   if (!hit || hit.distance > 3) return false;
   const k = PC.keys.find(k => k.mesh === hit.object);
@@ -2005,6 +2256,8 @@ function loop() {
     poseGorilla(myGorilla, _hw, camera.quaternion, handWorld, handQuat, fingerCurl);
   }
   updateComputer(dt);
+  updateInfinite();
+  flickerInfinite();
 
   // 4) Remotos
   updateDummy();
