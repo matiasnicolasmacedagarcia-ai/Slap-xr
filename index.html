@@ -58,6 +58,20 @@
   #xrMsg a { color: #8fd0ff; }
 </style>
 
+<!-- Muestra cualquier error de JavaScript en pantalla (útil en el visor, donde no hay consola) -->
+<script>
+  (function () {
+    function show(msg) {
+      var el = document.getElementById('errBox');
+      if (!el) { el = document.createElement('pre'); el.id = 'errBox';
+        el.style.cssText = 'position:fixed;right:8px;top:8px;z-index:99;max-width:46vw;max-height:40vh;overflow:auto;margin:0;padding:8px 10px;background:#400;color:#fdd;font:12px/1.35 monospace;border-radius:8px;white-space:pre-wrap';
+        (document.body || document.documentElement).appendChild(el); }
+      el.textContent += msg + '\n';
+    }
+    window.addEventListener('error', function (e) { show('Error: ' + e.message + (e.filename ? ' (' + e.filename.split('/').pop() + ':' + e.lineno + ')' : '')); });
+    window.addEventListener('unhandledrejection', function (e) { show('Error: ' + (e.reason && (e.reason.stack || e.reason.message) || e.reason)); });
+  })();
+</script>
 <!-- Polyfill WebXR: sólo se activa en móviles sin WebXR nativo (modo Cardboard) -->
 <script src="https://cdn.jsdelivr.net/npm/webxr-polyfill@2.0.3/build/webxr-polyfill.min.js"></script>
 <!-- PeerJS (UMD, expone window.Peer) -->
