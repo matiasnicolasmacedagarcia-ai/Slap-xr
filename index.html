@@ -100,7 +100,7 @@
 <body>
 
 <div id="ui">
-  <h1>SLAP TAG <span>XR</span> <small style="font-size:11px;color:#8a93a3">v48</small></h1>
+  <h1>SLAP TAG <span>XR</span> <small style="font-size:11px;color:#8a93a3">v49</small></h1>
   <input id="nameInput" placeholder="Tu nombre" maxlength="16" autocomplete="off" style="text-transform:none">
   <input id="roomInput" placeholder="Código de sala (ej. mono42)" maxlength="20" autocomplete="off">
   <div class="row">
@@ -133,7 +133,7 @@
       <li><b>VR:</b> empuja el suelo/cajas con las manos para moverte y saltar. Golpea a otros con la mano rápida. Dedos: gatillo = índice, grip = los otros dedos, tocar A/B/X/Y = pulgar.</li>
       <li><b>Altura:</b> joystick DERECHO abajo = más bajo, arriba = más alto. Los brazos se ajustan solos para que siempre alcances el suelo. Se guarda.</li>
       <li><b>Nombre:</b> escríbelo en el panel o en la computadora (MODOS → 3). Se ve sobre tu cabeza.</li>
-      <li><b>Live cam:</b> B (mando derecho) o tecla C saca la pantalla; clic del joystick derecho o tecla V cambia el ángulo (1ª persona, selfie de frente, mano, frente flotando, 3ª persona, arriba, órbita, fija); A o tecla K toma foto.</li>
+      <li><b>Live cam:</b> B (mando derecho) o tecla C saca la pantalla; gatillo de abajo (grip) derecho, clic del joystick derecho o tecla V cambian el ángulo (1ª persona, selfie de frente, mano, frente flotando, 3ª persona, arriba, órbita, fija); A o tecla K toma foto.</li>
       <li><b>Mod menu:</b> creador y mods abren una tablita en la mano izquierda con el botón X (o tecla X): volar (gatillo derecho), saltar alto, salto lento, baja/alta gravedad, speed boost, monedas infinitas y mapa arcoíris para todos.</li>
       <li><b>Mods:</b> el creador (👑) da o quita mod. Creador y mods (🛡️) cambian de martillo con el botón Y (o tecla H): rojo = banear, azul = expulsar, dorado = dar/quitar mod (solo creador). Golpea al jugador con el martillo.</li>
       <li><b>Skins y monedas:</b> cada día recibes monedas. Compra skins de animales en el panel o en la computadora (SKINS). El pase de juego desbloquea skins exclusivas. Hay una moneda escondida en cada mapa.</li>
@@ -192,6 +192,7 @@ const CONFIG = {
   handScale: 1.9,               // tamaño de las manos con dedos (grandes, como el dibujo)
   showOwnArms: true,            // ver tus propios brazos de gorila en primera persona
   armThickness: 0.05,           // grosor de los brazos (m, antes de escalar al tamaño del mono)
+  longArmsFactor: 1.45,         // mod menu "Brazos largos": cuánto más lejos llegan tus manos
   upperArmLength: 0.19,         // m: hombro → codo (con el brazo completo abajo queda RECTO hasta el suelo)
   forearmLength: 0.20,          // m: codo → mano
   furDarkness: 0,               // 0 = color del jugador puro, 1 = pelaje casi negro
@@ -924,7 +925,7 @@ function updateXRHands() {
       if (pose) {
         const p = pose.transform.position, o = pose.transform.orientation;
         // brazos largos: la mano se aleja de la cabeza armFactor veces
-        handLocal[idx].set(p.x, p.y, p.z).sub(camera.position).multiplyScalar(armFactor).add(headL);
+        handLocal[idx].set(p.x, p.y, p.z).sub(camera.position).multiplyScalar(armFactor * (CHEATS.longArms ? CONFIG.longArmsFactor : 1)).add(headL);
         handQuat[idx].set(o.x, o.y, o.z, o.w);
         handTracked[idx] = true;
       }
@@ -939,7 +940,7 @@ function updateXRHands() {
   }
   for (let i = 0; i < 2; i++) {
     if (handTracked[i]) continue;
-    if (gripForHand[i] && gripForHand[i].visible) { handLocal[i].copy(gripForHand[i].position).sub(camera.position).multiplyScalar(armFactor).add(headL); handTracked[i] = true; }
+    if (gripForHand[i] && gripForHand[i].visible) { handLocal[i].copy(gripForHand[i].position).sub(camera.position).multiplyScalar(armFactor * (CHEATS.longArms ? CONFIG.longArmsFactor : 1)).add(headL); handTracked[i] = true; }
     else handLocal[i].set(headL.x + (i === 0 ? -0.25 : 0.25), headL.y - 0.45, headL.z - 0.2);
   }
 }
@@ -1696,7 +1697,7 @@ function drawHUD() {
   if (elapsed < hudNext) return;
   hudNext = elapsed + 0.15;
   const players = 1 + [...remotes.keys()].filter(k => k !== 'dummy').length;
-  const l0 = `v48 · ${roleIcon(myRole())}${ID.name} · 🪙${coinText()} · `;
+  const l0 = `v49 · ${roleIcon(myRole())}${ID.name} · 🪙${coinText()} · `;
   const l1 = l0 + (roomCode ? `Sala: ${roomCode}  ·  Jugadores: ${players}` : 'Sin sala (modo solo)');
   let l2 = `Vel: ${loco.vel.length().toFixed(1)} m/s  ${loco.touching[0] || loco.touching[1] ? '· agarrado' : ''}`;
   if (GAME.active) {
@@ -1894,7 +1895,7 @@ ui.create.addEventListener('click', createRoom);
 /* ---------- Auto-actualización ----------
    GitHub Pages y el navegador del Quest guardan versiones viejas de la página.
    Al abrir (y cada minuto fuera de VR) revisamos si hay una versión más nueva y recargamos. */
-const MY_VERSION = 48;
+const MY_VERSION = 49;
 async function checkUpdate() {
   if (renderer.xr.isPresenting) return;
   try {
@@ -2176,11 +2177,11 @@ initIdentity();
    Botón X (mando izquierdo) o tecla X: abre/cierra la tablita en tu mano izquierda.
    Toca las opciones con la punta del índice derecho (escritorio: apunta y clic).
    ========================================================================== */
-const CHEATS = { fly: false, highJump: false, slowJump: false, lowGrav: false, highGrav: false, speed: false, coins: false };
+const CHEATS = { longArms: false, fly: false, highJump: false, slowJump: false, lowGrav: false, highGrav: false, speed: false, coins: false };
 const TABLET_ITEMS = [
   ['fly', '🕊️ Volar'], ['highJump', '🦘 Saltar alto'], ['slowJump', '🐢 Salto lento'],
   ['lowGrav', '🌙 Baja gravedad'], ['highGrav', '🪨 Alta gravedad'], ['speed', '⚡ Speed boost'],
-  ['coins', '🪙 Monedas infinitas'], ['rainbow', '🌈 Mapa arcoíris'], ['close', '✖ Cerrar'],
+  ['longArms', '💪 Brazos largos'], ['coins', '🪙 Monedas infinitas'], ['rainbow', '🌈 Mapa arcoíris'], ['close', '✖ Cerrar'],
 ];
 const TABLET = { open: false, xWas: false, cool: 0, cv: document.createElement('canvas') };
 TABLET.cv.width = 512; TABLET.cv.height = 800;
@@ -2195,11 +2196,11 @@ function drawTablet() {
   c.fillStyle = c.strokeStyle; c.font = 'bold 40px system-ui, sans-serif'; c.textAlign = 'center';
   c.fillText(myRole() === 'creator' ? '👑 MOD MENU' : '🛡️ MOD MENU', W / 2, 62);
   TABLET_ITEMS.forEach(([id, label], i) => {
-    const y = 92 + i * 78, on = id === 'rainbow' ? RAINBOW.on : CHEATS[id];
+    const y = 92 + i * 70, on = id === 'rainbow' ? RAINBOW.on : CHEATS[id];
     c.fillStyle = id === 'close' ? '#3a2030' : on ? '#2e7d32' : '#232a38';
-    c.beginPath(); c.roundRect ? c.roundRect(28, y, W - 56, 66, 18) : c.rect(28, y, W - 56, 66); c.fill();
-    c.fillStyle = '#ffffff'; c.font = 'bold 34px system-ui, sans-serif'; c.textAlign = 'left'; c.fillText(label, 52, y + 45);
-    if (id !== 'close') { c.textAlign = 'right'; c.fillStyle = on ? '#b9f6ca' : '#8fa3c0'; c.font = 'bold 28px system-ui, sans-serif'; c.fillText(on ? 'ON' : 'OFF', W - 52, y + 44); }
+    c.beginPath(); c.roundRect ? c.roundRect(28, y, W - 56, 60, 18) : c.rect(28, y, W - 56, 60); c.fill();
+    c.fillStyle = '#ffffff'; c.font = 'bold 34px system-ui, sans-serif'; c.textAlign = 'left'; c.fillText(label, 52, y + 42);
+    if (id !== 'close') { c.textAlign = 'right'; c.fillStyle = on ? '#b9f6ca' : '#8fa3c0'; c.font = 'bold 28px system-ui, sans-serif'; c.fillText(on ? 'ON' : 'OFF', W - 52, y + 41); }
   });
   TABLET.tex.needsUpdate = true;
 }
@@ -2242,8 +2243,8 @@ function updateModTablet() {
     TABLET.mesh.worldToLocal(_tabTip);
     if (Math.abs(_tabTip.z) < 0.02 && Math.abs(_tabTip.x) < 0.08) {
       const v = 1 - (_tabTip.y / 0.25 + 0.5);               // 0 arriba, 1 abajo
-      const i = Math.floor((v * 800 - 92) / 78);
-      if (i >= 0 && i < TABLET_ITEMS.length && ((v * 800 - 92) % 78) < 66) pressTablet(i);
+      const i = Math.floor((v * 800 - 92) / 70);
+      if (i >= 0 && i < TABLET_ITEMS.length && ((v * 800 - 92) % 70) < 60) pressTablet(i);
     }
   } else {
     // escritorio: delante de la cámara
@@ -2257,7 +2258,7 @@ function desktopTabletClick() {
   _ray.setFromCamera(_center, camera);
   const hit = _ray.intersectObject(TABLET.mesh, false)[0];
   if (!hit || !hit.uv) return false;
-  const v = 1 - hit.uv.y, i = Math.floor((v * 800 - 92) / 78);
+  const v = 1 - hit.uv.y, i = Math.floor((v * 800 - 92) / 70);
   if (i >= 0 && i < TABLET_ITEMS.length) pressTablet(i);
   return true;
 }
@@ -2584,7 +2585,7 @@ const CAM_MODES = [
   { id: 'orbit',  name: 'Órbita' },
   { id: 'fixed',  name: 'Fija' },
 ];
-const PHOTO = { on: false, mode: 1, bWas: false, aWas: false, sWas: false, next: 0, orbitA: 0, fixedSet: false };
+const PHOTO = { on: false, mode: 1, bWas: false, aWas: false, sWas: false, gWas: false, devInit: false, next: 0, orbitA: 0, fixedSet: false };
 PHOTO.rt = new THREE.WebGLRenderTarget(480, 360);
 PHOTO.cam = new THREE.PerspectiveCamera(70, 4 / 3, 0.03, 120);
 scene.add(PHOTO.cam);
@@ -2706,18 +2707,24 @@ function camLookFrom(pos, target, k) {
 function updatePhotoCam(dt) {
   const gp = inputSourceForHand[1]?.gamepad;
   const bb = gp?.buttons?.[5]?.pressed || false, ab = gp?.buttons?.[4]?.pressed || false, sb = gp?.buttons?.[3]?.pressed || false;
-  if (bb && !PHOTO.bWas) togglePhotoCam();
-  if (sb && !PHOTO.sWas && PHOTO.on) nextCamMode();
+  const gb = (gp?.buttons?.[1]?.value || 0) > 0.6; // gatillo de abajo (grip) = cambiar perspectiva
+  if (bb && !PHOTO.bWas) { togglePhotoCam(); PHOTO.devInit = false; }
+  if (((sb && !PHOTO.sWas) || (gb && !PHOTO.gWas)) && PHOTO.on) nextCamMode();
+  PHOTO.gWas = gb;
   if (ab && !PHOTO.aWas && PHOTO.on) PHOTO.shoot = true;
   PHOTO.bWas = bb; PHOTO.aWas = ab; PHOTO.sWas = sb;
   if (!PHOTO.on) return;
   // pantalla en tu mano derecha (en la computadora, abajo a la derecha de tu vista)
   if (renderer.xr.isPresenting) {
     // la pantalla siempre derecha (horizontal) y mirando hacia tu cara, aunque gires la mano
-    PHOTO.dev.position.copy(handShown[1]); PHOTO.dev.position.y += 0.12;
+    // suavizado (estabilizador): la pantalla no tiembla con tu pulso
+    _cpos.copy(handShown[1]); _cpos.y += 0.12;
+    const kd = PHOTO.devInit ? 1 - Math.exp(-dt * 10) : 1; PHOTO.devInit = true;
+    PHOTO.dev.position.lerp(_cpos, kd);
     _pcOff.copy(rig.position).add(headL);
     _pcOff.y = PHOTO.dev.position.y + (_pcOff.y - PHOTO.dev.position.y) * 0.5; // inclinada un poco hacia ti
-    PHOTO.dev.up.set(0, 1, 0); PHOTO.dev.lookAt(_pcOff);
+    _cm.lookAt(_pcOff, PHOTO.dev.position, _up); _cq.setFromRotationMatrix(_cm); // +z hacia tu cara
+    PHOTO.dev.quaternion.slerp(_cq, kd);
   } else {
     _pcOff.set(0.22, -0.14, -0.45).applyQuaternion(camera.quaternion);
     PHOTO.dev.position.copy(rig.position).add(headL).add(_pcOff);
@@ -2731,17 +2738,18 @@ function updatePhotoCam(dt) {
   // hacia dónde miras (solo horizontal)
   _cf.set(0, 0, -1).applyQuaternion(camera.quaternion); _cf.y = 0;
   if (_cf.lengthSq() < 1e-4) _cf.set(0, 0, -1); _cf.normalize();
-  const k = Math.min(1, dt * 8);
+  const k = 1 - Math.exp(-dt * 6);   // suavizado de la cámara (más bajo = más estable)
+  const kh = 1 - Math.exp(-dt * 9);  // en la mano / 1ª persona
   if (id === 'fp') {
-    PHOTO.cam.position.copy(head); PHOTO.cam.quaternion.copy(camera.quaternion);
+    PHOTO.cam.position.lerp(head, kh); PHOTO.cam.quaternion.slerp(camera.quaternion, kh);
   } else if (id === 'hand') { // lente de atrás: ve hacia donde apunta la pantalla, sin ladearse
     _cpos.copy(PHOTO.dev.position);
     _cf.set(0, 0, -1).applyQuaternion(PHOTO.dev.quaternion);
-    camLookFrom(_cpos, _pcOff.copy(_cpos).add(_cf), 1);
+    camLookFrom(_cpos, _pcOff.copy(_cpos).add(_cf), kh);
   } else if (id === 'hselfie') { // lente de enfrente: como la cámara frontal del celular, te ves tú
     _cf.set(0, 0, 1).applyQuaternion(PHOTO.dev.quaternion);
     _cpos.copy(PHOTO.dev.position).addScaledVector(_cf, 0.03);
-    camLookFrom(_cpos, _pcOff.copy(head).add(_cf.set(0, -0.08 * s, 0)), 1);
+    camLookFrom(_cpos, _pcOff.copy(head).add(_cf.set(0, -0.08 * s, 0)), kh);
   } else if (id === 'selfie') {
     camLookFrom(_cpos.copy(head).addScaledVector(_cf, 1.0 * s).add(_pcOff.set(0, 0.15 * s, 0)), head, k);
   } else if (id === 'back') {
@@ -2760,7 +2768,7 @@ function updatePhotoCam(dt) {
   PHOTO.drone.visible = id !== 'fp' && id !== 'hand' && id !== 'hselfie';
   if (PHOTO.drone.visible) { PHOTO.drone.position.copy(PHOTO.cam.position); PHOTO.drone.quaternion.copy(PHOTO.cam.quaternion); PHOTO.rec.visible = (elapsed % 1) < 0.6; }
   if (PHOTO.shoot) { PHOTO.shoot = false; takePhoto(); }
-  if (elapsed > PHOTO.next) { PHOTO.next = elapsed + 1 / 15; renderPhotoView(PHOTO.rt); } // pantalla en vivo (15 fps)
+  if (elapsed > PHOTO.next) { PHOTO.next = elapsed + 1 / 30; renderPhotoView(PHOTO.rt); } // pantalla en vivo (30 fps, más fluida)
 }
 
 /* ============================================================================
