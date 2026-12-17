@@ -105,7 +105,6 @@
       <li><b>Escritorio (pruebas):</b> clic en la escena para capturar el ratón, WASD mover, Espacio saltar, clic izq./der. = golpe mano der./izq. (o F / Q). Esc libera el ratón.</li>
     </ul>
   </details>
-  <p style="font-size:11px;color:#8a93a3;margin:8px 0 0">Modelo: <a style="color:#8fb8ff" href="https://sketchfab.com/3d-models/gorilla-tag-monke-ad8f71c1ed4d487db73a8b416f661c5f" target="_blank" rel="noopener">“Gorilla Tag - Monke”</a> por João Luis, <a style="color:#8fb8ff" href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>.</p>
 </div>
 
 <div id="xrBox">
@@ -115,7 +114,6 @@
 
 <script type="module">
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 /* ============================================================================
    CONFIGURACIÓN — todo lo fácil de ajustar está aquí
@@ -137,9 +135,8 @@ const CONFIG = {
   gorillaMode: true,            // true = vista baja estilo gorila (el suelo queda cerca de tus manos)
   gorillaHeadHeight: 0.7,       // m: altura de la cabeza dentro del juego en modo gorila (más bajo = más cerca del suelo)
   heightStickSpeed: 0.6,        // m/s al ajustar la altura con el joystick derecho (arriba/abajo)
-  monkeUrl: './monke.glb',      // modelo del personaje (mismo origen → sin CORS)
-  monkeEyeRatio: 0.84,          // a qué fracción de la altura del modelo están sus ojos
-  monkeTint: 0.25,              // 0 = color del jugador puro, 1 = textura gris original
+  showOwnArms: true,            // ver tus propios brazos de gorila en primera persona
+  armThickness: 0.06,           // grosor de los brazos (m)
   desktopWalkSpeed: 3.5,        // sólo modo escritorio
   desktopJump: 5,               // sólo modo escritorio
 
@@ -419,39 +416,93 @@ function makeHead(material) {
 }
 const myColor = new THREE.Color().setHSL(Math.random(), 0.65, 0.55).getHex();
 
-/* ---------- Modelo del personaje (GLB) ----------
-   "Gorilla Tag - Monke" por João Luis (Sketchfab), licencia CC BY 4.0.
-   Se escala para que sus ojos queden a la altura de la cabeza del jugador y,
-   de pie, sus nudillos toquen el suelo. Si no carga, se usa el avatar simple. */
-let monkeTemplate = null;
-const _white = new THREE.Color(0xffffff);
-new GLTFLoader().load(CONFIG.monkeUrl, (gltf) => {
-  const inner = gltf.scene;
-  inner.rotation.y = Math.PI; // la cara del modelo mira a +Z; la cámara mira a -Z
-  inner.updateMatrixWorld(true);
-  const box = new THREE.Box3().setFromObject(inner);
-  const h = box.max.y - box.min.y;
-  const eyeY = box.min.y + h * CONFIG.monkeEyeRatio;
-  const s = CONFIG.gorillaHeadHeight / Math.max(0.01, eyeY - box.min.y);
-  inner.scale.setScalar(s);
-  // el origen del grupo queda en los ojos
-  inner.position.set(-(box.min.x + box.max.x) / 2 * s, -eyeY * s, -(box.min.z + box.max.z) / 2 * s);
-  monkeTemplate = new THREE.Group();
-  monkeTemplate.add(inner);
-  for (const rp of remotes.values()) rp.attachMonke();
-}, undefined, (err) => console.warn('No se pudo cargar el modelo; uso el avatar simple.', err));
+/* ============================================================================
+   GORILA PROCEDURAL (modelo propio, sin archivos externos)
+   Low-poly con sombreado plano. Origen en los OJOS, mirando a -Z.
+   - body: torso, cadera, hombros y piernas (sólo gira en horizontal)
+   - head: cabeza, cara, ceja, cresta, hocico, orejas (gira con la mirada)
+   - arms/fists: brazos elásticos del hombro a la mano (en coordenadas de mundo)
+   De pie (ojos a gorillaHeadHeight) los pies tocan el suelo.
+   ========================================================================== */
+const GG = {
+  blob: new THREE.IcosahedronGeometry(1, 1),
+  ball: new THREE.IcosahedronGeometry(1, 2),
+  box: new THREE.BoxGeometry(1, 1, 1),
+  cone: new THREE.ConeGeometry(1, 1, 5),
+  arm: (() => { const g = new THREE.CylinderGeometry(0.75, 1, 1, 7, 1); g.translate(0, 0.5, 0); return g; })(),
+};
+const MAT_SKIN = new THREE.MeshStandardMaterial({ color: 0x2e2826, roughness: 0.8, flatShading: true }); // manos/pies
+const MAT_FACE = new THREE.MeshStandardMaterial({ color: 0x6b5d55, roughness: 0.75, flatShading: true }); // cara/pecho
+const MAT_DARK = new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.5 });
+const MAT_WHITE = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3 });
+const FUR_DARKEN = 0.55;
 
-function makeMonke(color) {
-  const m = monkeTemplate.clone(true);
-  const mats = [];
-  m.traverse(o => {
-    if (!o.isMesh) return;
-    o.material = o.material.clone();
-    // La cara (GorillaTexture) conserva su textura; el pelaje se tiñe con el color del jugador
-    if (o.material.name !== 'GorillaTexture') { o.material.color.setHex(color).lerp(_white, CONFIG.monkeTint); mats.push(o.material); }
-  });
-  m.userData.furMats = mats;
+function part(geo, mat, sx, sy, sz, x, y, z, rx = 0, ry = 0, rz = 0) {
+  const m = new THREE.Mesh(geo, mat);
+  m.scale.set(sx, sy, sz); m.position.set(x, y, z); m.rotation.set(rx, ry, rz);
   return m;
+}
+function buildGorilla(color) {
+  const k = CONFIG.gorillaHeadHeight / 0.7; // diseñado para ojos a 0.7 m
+  const fur = new THREE.MeshStandardMaterial({ color, roughness: 0.95, flatShading: true });
+  const furDark = new THREE.MeshStandardMaterial({ color: new THREE.Color(color).multiplyScalar(FUR_DARKEN), roughness: 0.95, flatShading: true });
+  const root = new THREE.Group(), body = new THREE.Group(), head = new THREE.Group();
+  root.add(body, head);
+  body.scale.setScalar(k); head.scale.setScalar(k);
+  body.add(
+    part(GG.blob, fur, 0.25, 0.27, 0.21, 0, -0.29, 0.07, 0.3),          // torso (inclinado)
+    part(GG.blob, MAT_FACE, 0.15, 0.17, 0.07, 0, -0.30, -0.10, 0.3),   // pecho
+    part(GG.blob, fur, 0.19, 0.13, 0.16, 0, -0.50, 0.14),               // cadera
+    part(GG.blob, fur, 0.095, 0.095, 0.095, -0.23, -0.17, 0.02),        // hombros
+    part(GG.blob, fur, 0.095, 0.095, 0.095, 0.23, -0.17, 0.02),
+    part(GG.blob, fur, 0.07, 0.11, 0.07, -0.11, -0.60, 0.14),           // piernas
+    part(GG.blob, fur, 0.07, 0.11, 0.07, 0.11, -0.60, 0.14),
+    part(GG.box, MAT_SKIN, 0.09, 0.04, 0.13, -0.11, -0.68, 0.10),        // pies (base en y = -0.70)
+    part(GG.box, MAT_SKIN, 0.09, 0.04, 0.13, 0.11, -0.68, 0.10),
+  );
+  head.add(
+    part(GG.blob, fur, 0.15, 0.14, 0.15, 0, 0.02, 0.03),               // cráneo
+    part(GG.cone, furDark, 0.06, 0.09, 0.10, 0, 0.15, 0.06),           // cresta
+    part(GG.blob, MAT_FACE, 0.115, 0.10, 0.06, 0, -0.005, -0.10),      // cara
+    part(GG.box, furDark, 0.20, 0.045, 0.07, 0, 0.055, -0.12, -0.15),  // ceja
+    part(GG.blob, MAT_FACE, 0.085, 0.055, 0.06, 0, -0.065, -0.14),     // hocico
+    part(GG.ball, MAT_DARK, 0.014, 0.010, 0.010, -0.022, -0.045, -0.195), // fosas nasales
+    part(GG.ball, MAT_DARK, 0.014, 0.010, 0.010, 0.022, -0.045, -0.195),
+    part(GG.ball, MAT_WHITE, 0.022, 0.022, 0.015, -0.045, 0.015, -0.152), // ojos
+    part(GG.ball, MAT_WHITE, 0.022, 0.022, 0.015, 0.045, 0.015, -0.152),
+    part(GG.ball, MAT_DARK, 0.011, 0.011, 0.008, -0.045, 0.015, -0.166),  // pupilas
+    part(GG.ball, MAT_DARK, 0.011, 0.011, 0.008, 0.045, 0.015, -0.166),
+    part(GG.blob, MAT_FACE, 0.025, 0.04, 0.02, -0.15, 0.01, 0.02),       // orejas
+    part(GG.blob, MAT_FACE, 0.025, 0.04, 0.02, 0.15, 0.01, 0.02),
+  );
+  const fr = CONFIG.handRadius * 1.15;
+  const arms = [new THREE.Mesh(GG.arm, fur), new THREE.Mesh(GG.arm, fur)];
+  const fists = [part(GG.ball, MAT_SKIN, fr, fr, fr, 0, 0, 0), part(GG.ball, MAT_SKIN, fr, fr, fr, 0, 0, 0)];
+  const shoulders = [new THREE.Vector3(-0.23, -0.17, 0.02), new THREE.Vector3(0.23, -0.17, 0.02)];
+  return { root, body, head, arms, fists, shoulders, fur, furDark, k, mats: [fur, furDark] };
+}
+function setGorillaColor(g, color) {
+  g.fur.color.setHex(color);
+  g.furDark.color.setHex(color).multiplyScalar(FUR_DARKEN);
+}
+const _sh = new THREE.Vector3(), _ad = new THREE.Vector3(), _geu = new THREE.Euler(0, 0, 0, 'YXZ');
+// Coloca el gorila: ojos en headPos, cabeza con headQuat, brazos estirados hasta hands[i]
+function poseGorilla(g, headPos, headQuat, hands) {
+  _geu.setFromQuaternion(headQuat);
+  g.root.position.copy(headPos);
+  g.body.rotation.set(0, _geu.y, 0);
+  g.head.quaternion.copy(headQuat);
+  g.root.updateMatrixWorld(true);
+  for (let i = 0; i < 2; i++) {
+    g.body.localToWorld(_sh.copy(g.shoulders[i]));
+    _ad.subVectors(hands[i], _sh);
+    const len = Math.max(0.01, _ad.length());
+    g.arms[i].position.copy(_sh);
+    g.arms[i].quaternion.setFromUnitVectors(UP, _ad.divideScalar(len));
+    const t = CONFIG.armThickness * g.k;
+    g.arms[i].scale.set(t, len, t);
+    g.fists[i].position.copy(hands[i]);
+  }
 }
 
 /* ============================================================================
@@ -464,6 +515,13 @@ const handVel = [new THREE.Vector3(), new THREE.Vector3()];
 const myHandMat = new THREE.MeshStandardMaterial({ color: myColor, roughness: 0.5, emissive: myColor, emissiveIntensity: 0.15 });
 const handMeshes = [new THREE.Mesh(GEO.hand, myHandMat), new THREE.Mesh(GEO.hand, myHandMat)];
 handMeshes.forEach(m => rig.add(m));
+// Brazos propios en primera persona (cuerpo y cabeza ocultos para no tapar la vista)
+const myGorilla = CONFIG.showOwnArms ? buildGorilla(myColor) : null;
+if (myGorilla) {
+  myGorilla.root.visible = false;
+  scene.add(myGorilla.root, ...myGorilla.arms, ...myGorilla.fists);
+  handMeshes.forEach(m => { m.visible = false; });
+}
 
 // Controles WebXR: usamos el "grip space" para la posición de la mano
 const gripForHand = [null, null];
@@ -786,13 +844,10 @@ const _eu = new THREE.Euler(0, 0, 0, 'YXZ');
 class RemotePlayer {
   constructor(id, color) {
     this.id = id;
-    this.mat = new THREE.MeshStandardMaterial({ color, roughness: 0.6 });
     this.color = color;
     this.group = new THREE.Group();
-    this.head = makeHead(this.mat);
-    this.torso = new THREE.Mesh(GEO.torso, this.mat);
-    this.hands = [new THREE.Mesh(GEO.hand, this.mat), new THREE.Mesh(GEO.hand, this.mat)];
-    this.group.add(this.head, this.torso, ...this.hands);
+    this.g = buildGorilla(color);
+    this.group.add(this.g.root, ...this.g.arms, ...this.g.fists);
     scene.add(this.group);
     this.target = { head: new THREE.Vector3(0, 1.6, 0), quat: new THREE.Quaternion(), hands: [new THREE.Vector3(), new THREE.Vector3()] };
     this.cur = { head: new THREE.Vector3(0, 1.6, 0), quat: new THREE.Quaternion(), hands: [new THREE.Vector3(), new THREE.Vector3()] };
@@ -800,20 +855,11 @@ class RemotePlayer {
     this.lastSeen = elapsed;
     this.brokenUntil = 0;
     this.group.visible = false; // hasta recibir el primer estado
-    this.monke = null;
-    this.attachMonke();
-  }
-  attachMonke() {
-    if (!monkeTemplate || this.monke) return;
-    this.monke = makeMonke(this.color);
-    this.group.add(this.monke);
-    this.head.visible = false;
-    this.torso.visible = false;
   }
   setColor(c) {
     if (!Number.isFinite(c) || c === this.color) return;
-    this.color = c; this.mat.color.setHex(c);
-    if (this.monke) for (const m of this.monke.userData.furMats) m.color.setHex(c).lerp(_white, CONFIG.monkeTint);
+    this.color = c;
+    setGorillaColor(this.g, c);
   }
   setState(m) {
     if (!isNumArr(m.h, 3) || !isNumArr(m.q, 4) || !isNumArr(m.l, 3) || !isNumArr(m.r, 3)) return;
@@ -837,25 +883,15 @@ class RemotePlayer {
     this.cur.quat.slerp(this.target.quat, a);
     this.cur.hands[0].lerp(this.target.hands[0], a);
     this.cur.hands[1].lerp(this.target.hands[1], a);
-    this.head.position.copy(this.cur.head);
-    this.head.quaternion.copy(this.cur.quat);
-    _eu.setFromQuaternion(this.cur.quat);
-    this.torso.position.set(this.cur.head.x, this.cur.head.y - 0.55, this.cur.head.z);
-    this.torso.rotation.set(0, _eu.y, 0);
-    this.hands[0].position.copy(this.cur.hands[0]);
-    this.hands[1].position.copy(this.cur.hands[1]);
-    if (this.monke) {
-      this.monke.position.copy(this.cur.head);   // ojos del modelo = cabeza del jugador
-      this.monke.rotation.set(0, _eu.y, 0);       // el cuerpo sólo gira en horizontal
-    }
+    poseGorilla(this.g, this.cur.head, this.cur.quat, this.cur.hands);
     if (this.brokenUntil && elapsed > this.brokenUntil) {
       this.brokenUntil = 0;
       this.group.visible = this.hasState;
     }
   }
   dispose() {
-    scene.remove(this.group); this.mat.dispose();
-    this.monke?.traverse(o => { if (o.isMesh) o.material.dispose(); });
+    scene.remove(this.group);
+    this.g.mats.forEach(m => m.dispose());
   }
 }
 function getOrCreateRemote(id, color) {
@@ -989,7 +1025,7 @@ const pieces = [];
 const _pv = new THREE.Vector3(), _pq = new THREE.Quaternion(), _pax = new THREE.Vector3();
 function makePiece(obj, radius, vel, angVel, until, mat) {
   scene.add(obj);
-  const p = { obj, radius, vel, angVel, until, mat, dead: false };
+  const p = { obj, radius, vel, angVel, until, mat, dead: false, baseScale: obj.scale.clone() };
   pieces.push(p);
   return p;
 }
@@ -998,7 +1034,7 @@ function updatePieces(dt) {
     const p = pieces[k];
     if (elapsed > p.until) {
       p.dead = true; scene.remove(p.obj);
-      if (p.mat && !pieces.some(o => o !== p && o.mat === p.mat && !o.dead)) p.mat.dispose();
+      if (p.mat && !pieces.some(o => o !== p && o.mat === p.mat && !o.dead)) [].concat(p.mat).forEach(m => m.dispose());
       pieces.splice(k, 1); continue;
     }
     p.vel.y -= CONFIG.gravity * dt;
@@ -1018,7 +1054,7 @@ function updatePieces(dt) {
     }
     // encoger al final
     const left = p.until - elapsed;
-    if (left < 0.25) p.obj.scale.setScalar(Math.max(0.01, left / 0.25));
+    if (left < 0.25) p.obj.scale.copy(p.baseScale).multiplyScalar(Math.max(0.01, left / 0.25));
   }
 }
 
@@ -1222,7 +1258,6 @@ function shatter(m, pose, point, dir, strength, rng) {
   const rp = remotes.get(m.v);
   if (rp) { rp.group.visible = false; rp.brokenUntil = until; }
 
-  const mat = new THREE.MeshStandardMaterial({ color: pose.color, roughness: 0.6 });
   const launch = () => {
     const v = dir.clone().multiplyScalar(CONFIG.hitForce * strength * (0.6 + rng() * 0.6));
     v.addScaledVector(randUnit(rng, _ru), 2.2).addScaledVector(UP, 1.5 + rng() * 2.2);
@@ -1230,20 +1265,28 @@ function shatter(m, pose, point, dir, strength, rng) {
   };
   const spin = () => randUnit(rng, new THREE.Vector3()).multiplyScalar(CONFIG.pieceSpin * (0.3 + rng() * 0.7));
 
-  const headObj = makeHead(mat);
-  headObj.position.copy(pose.head); headObj.quaternion.copy(pose.quat);
-  const torsoObj = new THREE.Mesh(GEO.torso, mat);
-  _eu.setFromQuaternion(pose.quat);
-  torsoObj.position.set(pose.head.x, pose.head.y - 0.55, pose.head.z);
-  torsoObj.rotation.set(0, _eu.y, 0);
-  const lObj = new THREE.Mesh(GEO.hand, mat); lObj.position.copy(pose.hands[0]);
-  const rObj = new THREE.Mesh(GEO.hand, mat); rObj.position.copy(pose.hands[1]);
+  // Un gorila nuevo en la pose del golpeado, que se desarma en piezas sueltas
+  const g = buildGorilla(pose.color);
+  poseGorilla(g, pose.head, pose.quat, pose.hands);
+  // Cada pieza gira alrededor de su propio centro (pivot)
+  const toPivot = (obj, localCenter) => {
+    const pivot = new THREE.Group();
+    obj.localToWorld(pivot.position.copy(localCenter));
+    scene.add(pivot);
+    pivot.updateMatrixWorld(true);
+    pivot.attach(obj); // conserva su posición en el mundo
+    return pivot;
+  };
+  const headObj = toPivot(g.head, new THREE.Vector3(0, 0, 0));
+  const torsoObj = toPivot(g.body, new THREE.Vector3(0, -0.35, 0.07));
+  const lObj = g.fists[0], rObj = g.fists[1];
+  const mats = g.mats;
 
   const parts = {
-    head: makePiece(headObj, 0.16, launch(), spin(), until, mat),
-    torso: makePiece(torsoObj, 0.2, launch().multiplyScalar(0.7), spin(), until, mat),
-    l: makePiece(lObj, CONFIG.handRadius, launch(), spin(), until, mat),
-    r: makePiece(rObj, CONFIG.handRadius, launch(), spin(), until, mat),
+    head: makePiece(headObj, 0.16 * g.k, launch(), spin(), until, mats),
+    torso: makePiece(torsoObj, 0.25 * g.k, launch().multiplyScalar(0.7), spin(), until, mats),
+    l: makePiece(lObj, CONFIG.handRadius, launch(), spin(), until, mats),
+    r: makePiece(rObj, CONFIG.handRadius, launch(), spin(), until, mats),
   };
 
   // Hilos: entre piezas y desde la mano del atacante (o punto de impacto)
@@ -1498,6 +1541,10 @@ function loop() {
     handMeshes[i].position.copy(handLocal[i]);
   }
   firstFrame = false;
+  if (myGorilla) {
+    _hw.copy(rig.position).add(headL);
+    poseGorilla(myGorilla, _hw, camera.quaternion, handWorld);
+  }
 
   // 4) Remotos
   updateDummy();
