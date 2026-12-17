@@ -100,7 +100,7 @@
 <body>
 
 <div id="ui">
-  <h1>SLAP TAG <span>XR</span> <small style="font-size:11px;color:#8a93a3">v54</small></h1>
+  <h1>SLAP TAG <span>XR</span> <small style="font-size:11px;color:#8a93a3">v55</small></h1>
   <input id="nameInput" placeholder="Tu nombre" maxlength="16" autocomplete="off" style="text-transform:none">
   <input id="roomInput" placeholder="Código de sala (ej. mono42)" maxlength="20" autocomplete="off">
   <div class="row">
@@ -154,6 +154,7 @@
 
 <script type="module">
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 /* ============================================================================
    CONFIGURACIÓN — todo lo fácil de ajustar está aquí
@@ -1896,7 +1897,7 @@ function drawHUD() {
   if (elapsed < hudNext) return;
   hudNext = elapsed + 0.15;
   const players = 1 + [...remotes.keys()].filter(k => k !== 'dummy').length;
-  const l0 = `v54 · ${roleIcon(myRole())}${ID.name} · 🪙${coinText()} · `;
+  const l0 = `v55 · ${roleIcon(myRole())}${ID.name} · 🪙${coinText()} · `;
   const l1 = l0 + (roomCode ? `Sala: ${roomCode}  ·  Jugadores: ${players}` : 'Sin sala (modo solo)');
   let l2 = `Vel: ${loco.vel.length().toFixed(1)} m/s  ${loco.touching[0] || loco.touching[1] ? '· agarrado' : ''}`;
   if (GAME.active) {
@@ -2094,7 +2095,7 @@ ui.create.addEventListener('click', createRoom);
 /* ---------- Auto-actualización ----------
    GitHub Pages y el navegador del Quest guardan versiones viejas de la página.
    Al abrir (y cada minuto fuera de VR) revisamos si hay una versión más nueva y recargamos. */
-const MY_VERSION = 54;
+const MY_VERSION = 55;
 async function checkUpdate() {
   if (renderer.xr.isPresenting) return;
   try {
@@ -3671,10 +3672,10 @@ const ROPES = []; // cuerdas para columpiarte: { map, A (arriba), L, mesh, knot,
   const woodM = new THREE.MeshStandardMaterial({ color: 0x7a5230, roughness: 0.9 });
   const ropeM = new THREE.MeshStandardMaterial({ color: 0xcfae6e, roughness: 1 });
   const addRope = (x, y, z, L) => {
-    const mesh = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 1, 6).translate(0, -0.5, 0), ropeM);
-    mesh.position.set(x, y, z); mesh.scale.y = L; B.add(mesh);
-    const knot = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 6), ropeM); B.add(knot);
-    ROPES.push({ map: 'desert', A: new THREE.Vector3(x, y, z), L, mesh, knot, phase: rnd() * 6 });
+    // (se dibujan todas juntas con InstancedMesh: mesh y knot solo guardan la posición)
+    const mesh = new THREE.Object3D(); mesh.position.set(x, y, z); mesh.scale.y = L;
+    const knot = new THREE.Object3D();
+    ROPES.push({ map: 'desert', A: new THREE.Vector3(x, y, z), L, mesh, knot, phase: rnd() * 6, idx: ROPES.length });
   };
   // estructuras de madera con cuerdas: 3 caminos para columpiarte de cuerda en cuerda
   const arch = (x, z, rot, H) => {
@@ -3706,6 +3707,78 @@ const ROPES = []; // cuerdas para columpiarte: { map, A (arriba), L, mesh, knot,
       const m = new THREE.Mesh(new THREE.DodecahedronGeometry(sz, 0), rockM); m.position.set(x, sz * 0.5, z); m.rotation.set(rnd(), rnd() * 3, rnd()); B.add(m);
       DESERT.colliders.push(new THREE.Box3().setFromCenterAndSize(new THREE.Vector3(x, sz * 0.5, z), new THREE.Vector3(sz * 1.3, sz * 1.5, sz * 1.3)));
     }
+  }
+  // ---- MONTAÑAS (se pueden escalar por escalones de roca) ----
+  const used = [[0, 3, 7]]; // zonas ocupadas [x, z, radio] (aparición y portal)
+  for (const [dx, dz] of courses) { const l = Math.hypot(dx, dz); for (let t = 5; t < 54; t += 4) used.push([dx / l * t, dz / l * t, 4]); }
+  const free = (x, z, r) => !used.some(([ux, uz, ur]) => Math.hypot(ux - x, uz - z) < ur + r);
+  const mountM = [0xb0673f, 0xc27a4c, 0x9a5634].map(c => new THREE.MeshStandardMaterial({ color: c, roughness: 1, flatShading: true }));
+  const snowM = new THREE.MeshStandardMaterial({ color: 0xf2e6d0, roughness: 0.9, flatShading: true });
+  let mounts = 0;
+  for (let tries = 0; mounts < 14 && tries < 300; tries++) {
+    const a = rnd() * Math.PI * 2, dist = 22 + rnd() * 55, x = Math.cos(a) * dist, z = Math.sin(a) * dist;
+    const r = 7 + rnd() * 9, h = 9 + rnd() * 16;
+    if (!free(x, z, r)) continue;
+    used.push([x, z, r]); mounts++;
+    const geo = new THREE.ConeGeometry(r, h, 9, 4);
+    const pos = geo.attributes.position; // picos irregulares
+    for (let k = 0; k < pos.count; k++) { const y = pos.getY(k); if (y < h / 2 - 0.01) { const j = 1 + (rnd() - 0.5) * 0.25; pos.setX(k, pos.getX(k) * j); pos.setZ(k, pos.getZ(k) * j); } }
+    geo.computeVertexNormals();
+    const m = new THREE.Mesh(geo, mountM[mounts % 3]); m.position.set(x, h / 2, z); m.rotation.y = rnd() * 3; B.add(m);
+    if (h > 18) { const cap = new THREE.Mesh(new THREE.ConeGeometry(r * 0.22, h * 0.2, 9), snowM); cap.position.set(x, h * 0.9, z); B.add(cap); }
+    const tiers = 5; // colisión en escalones que siguen la forma del cerro
+    for (let k = 0; k < tiers; k++) {
+      const y0 = k * h / tiers, y1 = (k + 1) * h / tiers, half = r * (1 - (k + 0.7) / tiers) * 0.78;
+      DESERT.colliders.push(new THREE.Box3(new THREE.Vector3(x - half, y0, z - half), new THREE.Vector3(x + half, y1, z + half)));
+    }
+    // cuerdas colgando de un arco de roca junto a la montaña
+    const ra = rnd() * Math.PI * 2, rx = x + Math.cos(ra) * (r + 3), rz = z + Math.sin(ra) * (r + 3);
+    if (free(rx, rz, 3)) { used.push([rx, rz, 3]); rockArch(rx, rz, ra + Math.PI / 2, 8 + rnd() * 3); }
+  }
+  // ---- CUERDAS POR TODOS LADOS ----
+  function rockArch(x, z, rot, H) { // arco de piedra con 3 cuerdas
+    const ax = Math.cos(rot), az = -Math.sin(rot);
+    for (const sgn of [-1, 1]) {
+      const p = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.8, H, 7), rockM); p.position.set(x + ax * sgn * 3.2, H / 2, z + az * sgn * 3.2); B.add(p);
+      DESERT.colliders.push(new THREE.Box3().setFromCenterAndSize(p.position.clone(), new THREE.Vector3(1.1, H, 1.1)));
+    }
+    const top = new THREE.Mesh(new THREE.BoxGeometry(7.6, 0.9, 1.2), rockM); top.position.set(x, H + 0.3, z); top.rotation.y = rot; B.add(top);
+    DESERT.colliders.push(new THREE.Box3().setFromCenterAndSize(top.position.clone(), new THREE.Vector3(Math.abs(ax) * 7.6 + 1.2, 0.9, Math.abs(az) * 7.6 + 1.2)));
+    for (const t of [-1.6, 0, 1.6]) addRope(x + ax * t, H - 0.15, z + az * t, H - 0.9 - rnd() * 0.6);
+  }
+  const hook = (x, z, H) => { // poste alto con un brazo y una cuerda
+    B.box(0.3, H, 0.3, x, H / 2, z, woodM);
+    const ang = rnd() * Math.PI * 2, ex = x + Math.cos(ang) * 1.4, ez = z + Math.sin(ang) * 1.4;
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.22, 0.22), woodM); arm.position.set((x + ex) / 2, H - 0.1, (z + ez) / 2); arm.rotation.y = -ang; B.add(arm);
+    addRope(ex, H - 0.2, ez, H - 0.9 - rnd() * 0.5);
+  };
+  let placedR = 0;
+  for (let tries = 0; placedR < 70 && tries < 900; tries++) {
+    const a = rnd() * Math.PI * 2, dist = 6 + Math.sqrt(rnd()) * 70, x = Math.cos(a) * dist, z = Math.sin(a) * dist;
+    const kind = rnd();
+    if (kind < 0.45) { if (!free(x, z, 3.2)) continue; used.push([x, z, 3.2]); arch(x, z, rnd() * Math.PI, 6.5 + rnd() * 3.5); }
+    else if (kind < 0.7) { if (!free(x, z, 4)) continue; used.push([x, z, 4]); rockArch(x, z, rnd() * Math.PI, 7 + rnd() * 4); }
+    else { if (!free(x, z, 2)) continue; used.push([x, z, 2]); hook(x, z, 5.5 + rnd() * 3); }
+    placedR++;
+  }
+  DESERT.ropeIM = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.035, 0.035, 1, 6).translate(0, -0.5, 0), ropeM, ROPES.length);
+  DESERT.knotIM = new THREE.InstancedMesh(new THREE.SphereGeometry(0.07, 8, 6), ropeM, ROPES.length);
+  for (const im of [DESERT.ropeIM, DESERT.knotIM]) { im.frustumCulled = false; B.add(im); }
+  // optimizar: juntar todo lo que no se mueve en pocas piezas por material (el Quest dibuja mucho más rápido)
+  {
+    const ropeParts = new Set(ROPES.flatMap(R => [R.mesh, R.knot]));
+    const byMat = new Map();
+    for (const m of [...DESERT.group.children]) {
+      if (!m.isMesh || m.isInstancedMesh || ropeParts.has(m) || m.material.map) continue;
+      m.updateMatrixWorld(true);
+      let g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
+      g.applyMatrix4(m.matrixWorld);
+      for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k);
+      if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
+      (byMat.get(m.material) || byMat.set(m.material, []).get(m.material)).push(g);
+      DESERT.group.remove(m);
+    }
+    for (const [mat, geos] of byMat) { const merged = mergeGeometries(geos, false); if (merged) DESERT.group.add(new THREE.Mesh(merged, mat)); geos.forEach(g => g.dispose()); }
   }
   makePortal({ add: (m) => B.add(m), map: 'desert' }, 0, 0, 5.5, 0, '🌳 PARQUE', 0x81c784, 'park');
 }
@@ -3742,6 +3815,10 @@ function releaseRope() {
   loco.prevDepth[0] = loco.prevDepth[1] = 1;
   SWING.rope = null;
 }
+function syncRope(R) {
+  R.mesh.updateMatrix(); DESERT.ropeIM.setMatrixAt(R.idx, R.mesh.matrix);
+  R.knot.updateMatrix(); DESERT.knotIM.setMatrixAt(R.idx, R.knot.matrix);
+}
 function updateRopes(dt) {
   // cuerdas libres: se mecen tantito
   for (const R of ROPES) {
@@ -3749,7 +3826,9 @@ function updateRopes(dt) {
     _rd.set(Math.sin(elapsed * 0.9 + R.phase) * 0.06, -1, Math.cos(elapsed * 0.7 + R.phase) * 0.04).normalize();
     R.mesh.quaternion.setFromUnitVectors(_down, _rd); R.mesh.scale.y = R.L;
     R.knot.position.copy(R.A).addScaledVector(_rd, R.L);
+    syncRope(R);
   }
+  if (DESERT.ropeIM && currentMap === 'desert') { DESERT.ropeIM.instanceMatrix.needsUpdate = true; DESERT.knotIM.instanceMatrix.needsUpdate = true; }
   if (!ROPES.some(R => R.map === currentMap)) { if (SWING.on) releaseRope(); return false; }
   for (let i = 0; i < 2; i++) {
     const g = (inputSourceForHand[i]?.gamepad?.buttons?.[1]?.value || 0) > 0.6 || (i === 1 && SWING.desk);
@@ -3780,6 +3859,7 @@ function updateRopes(dt) {
   _rd.subVectors(SWING.p, R.A); const len = _rd.length();
   R.mesh.quaternion.setFromUnitVectors(_down, _rd.normalize()); R.mesh.scale.y = len;
   R.knot.position.copy(R.A).addScaledVector(_rd, R.L);
+  syncRope(R);
   return true;
 }
 window.addEventListener('keydown', e => { if (e.code === 'KeyF' && document.activeElement?.tagName !== 'INPUT') SWING.desk = !SWING.desk; });
