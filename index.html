@@ -100,7 +100,7 @@
 <body>
 
 <div id="ui">
-  <h1>SLAP TAG <span>XR</span> <small style="font-size:11px;color:#8a93a3">v42</small></h1>
+  <h1>SLAP TAG <span>XR</span> <small style="font-size:11px;color:#8a93a3">v43</small></h1>
   <input id="nameInput" placeholder="Tu nombre" maxlength="16" autocomplete="off" style="text-transform:none">
   <input id="roomInput" placeholder="Código de sala (ej. mono42)" maxlength="20" autocomplete="off">
   <div class="row">
@@ -133,7 +133,7 @@
       <li><b>VR:</b> empuja el suelo/cajas con las manos para moverte y saltar. Golpea a otros con la mano rápida. Dedos: gatillo = índice, grip = los otros dedos, tocar A/B/X/Y = pulgar.</li>
       <li><b>Altura:</b> joystick DERECHO abajo = más bajo, arriba = más alto. Los brazos se ajustan solos para que siempre alcances el suelo. Se guarda.</li>
       <li><b>Nombre:</b> escríbelo en el panel o en la computadora (MODOS → 3). Se ve sobre tu cabeza.</li>
-      <li><b>Mod menu:</b> creador y mods abren una tablita en la mano izquierda con el botón X (o tecla X): volar (gatillo derecho), saltar alto, salto lento, baja/alta gravedad, speed boost y mapa arcoíris para todos.</li>
+      <li><b>Mod menu:</b> creador y mods abren una tablita en la mano izquierda con el botón X (o tecla X): volar (gatillo derecho), saltar alto, salto lento, baja/alta gravedad, speed boost, monedas infinitas y mapa arcoíris para todos.</li>
       <li><b>Mods:</b> el creador (👑) da o quita mod. Creador y mods (🛡️) cambian de martillo con el botón Y (o tecla H): rojo = banear, azul = expulsar, dorado = dar/quitar mod (solo creador). Golpea al jugador con el martillo.</li>
       <li><b>Skins y monedas:</b> cada día recibes monedas. Compra skins de animales en el panel o en la computadora (SKINS). El pase de juego desbloquea skins exclusivas. Hay una moneda escondida en cada mapa.</li>
       <li><b>Tamaño:</b> joystick DERECHO abajo = chico, arriba = grande. Los demás te ven de ese tamaño.</li>
@@ -1672,7 +1672,7 @@ function drawHUD() {
   if (elapsed < hudNext) return;
   hudNext = elapsed + 0.15;
   const players = 1 + [...remotes.keys()].filter(k => k !== 'dummy').length;
-  const l0 = `v42 · ${roleIcon(myRole())}${ID.name} · 🪙${ECO.coins} · `;
+  const l0 = `v43 · ${roleIcon(myRole())}${ID.name} · 🪙${coinText()} · `;
   const l1 = l0 + (roomCode ? `Sala: ${roomCode}  ·  Jugadores: ${players}` : 'Sin sala (modo solo)');
   let l2 = `Vel: ${loco.vel.length().toFixed(1)} m/s  ${loco.touching[0] || loco.touching[1] ? '· agarrado' : ''}`;
   if (GAME.active) {
@@ -1870,7 +1870,7 @@ ui.create.addEventListener('click', createRoom);
 /* ---------- Auto-actualización ----------
    GitHub Pages y el navegador del Quest guardan versiones viejas de la página.
    Al abrir (y cada minuto fuera de VR) revisamos si hay una versión más nueva y recargamos. */
-const MY_VERSION = 42;
+const MY_VERSION = 43;
 async function checkUpdate() {
   if (renderer.xr.isPresenting) return;
   try {
@@ -2152,19 +2152,19 @@ initIdentity();
    Botón X (mando izquierdo) o tecla X: abre/cierra la tablita en tu mano izquierda.
    Toca las opciones con la punta del índice derecho (escritorio: apunta y clic).
    ========================================================================== */
-const CHEATS = { fly: false, highJump: false, slowJump: false, lowGrav: false, highGrav: false, speed: false };
+const CHEATS = { fly: false, highJump: false, slowJump: false, lowGrav: false, highGrav: false, speed: false, coins: false };
 const TABLET_ITEMS = [
   ['fly', '🕊️ Volar'], ['highJump', '🦘 Saltar alto'], ['slowJump', '🐢 Salto lento'],
   ['lowGrav', '🌙 Baja gravedad'], ['highGrav', '🪨 Alta gravedad'], ['speed', '⚡ Speed boost'],
-  ['rainbow', '🌈 Mapa arcoíris'], ['close', '✖ Cerrar'],
+  ['coins', '🪙 Monedas infinitas'], ['rainbow', '🌈 Mapa arcoíris'], ['close', '✖ Cerrar'],
 ];
 const TABLET = { open: false, xWas: false, cool: 0, cv: document.createElement('canvas') };
-TABLET.cv.width = 512; TABLET.cv.height = 720;
+TABLET.cv.width = 512; TABLET.cv.height = 800;
 TABLET.tex = new THREE.CanvasTexture(TABLET.cv); TABLET.tex.colorSpace = THREE.SRGBColorSpace;
-TABLET.mesh = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 0.225), new THREE.MeshBasicMaterial({ map: TABLET.tex, side: THREE.DoubleSide, transparent: true }));
+TABLET.mesh = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 0.25), new THREE.MeshBasicMaterial({ map: TABLET.tex, side: THREE.DoubleSide, transparent: true }));
 TABLET.mesh.visible = false; scene.add(TABLET.mesh);
 function drawTablet() {
-  const c = TABLET.cv.getContext('2d'), W = 512, H = 720;
+  const c = TABLET.cv.getContext('2d'), W = 512, H = 800;
   c.clearRect(0, 0, W, H);
   c.fillStyle = 'rgba(12,10,22,0.92)'; c.beginPath(); c.roundRect ? c.roundRect(4, 4, W - 8, H - 8, 36) : c.rect(4, 4, W - 8, H - 8); c.fill();
   c.strokeStyle = myRole() === 'creator' ? '#ffd54a' : '#7fd8ff'; c.lineWidth = 6; c.stroke();
@@ -2197,6 +2197,7 @@ function pressTablet(i) {
   if (id === 'highGrav' && CHEATS.highGrav) CHEATS.lowGrav = false;
   if (id === 'fly' && CHEATS.fly) loco.vel.set(0, 0, 0);
   hudFlash(`${TABLET_ITEMS[i][1]}: ${CHEATS[id] ? 'ON' : 'OFF'}`);
+  if (id === 'coins') { renderShop(); PC.dirty = true; }
   drawTablet();
 }
 window.addEventListener('keydown', e => { if (e.code === 'KeyX' && document.activeElement?.tagName !== 'INPUT') toggleTablet(); });
@@ -2216,9 +2217,9 @@ function updateModTablet() {
     myGorilla.handRigs[1].fingers[0].tip.getWorldPosition(_tabTip);
     TABLET.mesh.worldToLocal(_tabTip);
     if (Math.abs(_tabTip.z) < 0.02 && Math.abs(_tabTip.x) < 0.08) {
-      const v = 1 - (_tabTip.y / 0.225 + 0.5);              // 0 arriba, 1 abajo
-      const i = Math.floor((v * 720 - 92) / 78);
-      if (i >= 0 && i < TABLET_ITEMS.length && ((v * 720 - 92) % 78) < 66) pressTablet(i);
+      const v = 1 - (_tabTip.y / 0.25 + 0.5);               // 0 arriba, 1 abajo
+      const i = Math.floor((v * 800 - 92) / 78);
+      if (i >= 0 && i < TABLET_ITEMS.length && ((v * 800 - 92) % 78) < 66) pressTablet(i);
     }
   } else {
     // escritorio: delante de la cámara
@@ -2232,7 +2233,7 @@ function desktopTabletClick() {
   _ray.setFromCamera(_center, camera);
   const hit = _ray.intersectObject(TABLET.mesh, false)[0];
   if (!hit || !hit.uv) return false;
-  const v = 1 - hit.uv.y, i = Math.floor((v * 720 - 92) / 78);
+  const v = 1 - hit.uv.y, i = Math.floor((v * 800 - 92) / 78);
   if (i >= 0 && i < TABLET_ITEMS.length) pressTablet(i);
   return true;
 }
@@ -2275,6 +2276,8 @@ const todayStr = () => { const d = new Date(); return `${d.getFullYear()}-${d.ge
 if (ECO.lastDaily !== todayStr()) { ECO.coins += CONFIG.dailyCoins; ECO.lastDaily = todayStr(); ECO.tokens = {}; saveEco(); setTimeout(() => hudFlash(`🪙 +${CONFIG.dailyCoins} monedas diarias`), 1500); }
 if (!SKINS.some(s => s.id === ECO.skin)) ECO.skin = 'gorila';
 const owns = (id) => ECO.owned.includes(id);
+const infiniteCoins = () => CHEATS.coins && !!myRole();               // monedas infinitas (mod menu)
+const coinText = () => infiniteCoins() ? '∞' : String(ECO.coins);
 function coinSound() {
   if (!CONFIG.sound || !actx) return;
   const t = actx.currentTime;
@@ -2286,19 +2289,21 @@ function equipSkin(id) { ECO.skin = id; saveEco(); setMySkin(id); renderShop(); 
 function buySkin(id) {
   const sk = skinOf(id);
   if (owns(id)) return equipSkin(id);
-  if (sk.pass && !ECO.pass) { hudFlash('Esta skin es del pase de juego'); setStatus(`"${sk.name}" viene con el pase de juego (${CONFIG.passPrice} monedas).`, 'err'); return; }
-  if (ECO.coins < sk.price) { hudFlash(`Te faltan ${sk.price - ECO.coins} monedas`); setStatus(`Te faltan ${sk.price - ECO.coins} monedas para "${sk.name}".`, 'err'); return; }
-  ECO.coins -= sk.price; ECO.owned.push(id); saveEco(); coinSound(); equipSkin(id);
+  if (sk.pass && !ECO.pass && !infiniteCoins()) { hudFlash('Esta skin es del pase de juego'); setStatus(`"${sk.name}" viene con el pase de juego (${CONFIG.passPrice} monedas).`, 'err'); return; }
+  if (!infiniteCoins() && ECO.coins < sk.price) { hudFlash(`Te faltan ${sk.price - ECO.coins} monedas`); setStatus(`Te faltan ${sk.price - ECO.coins} monedas para "${sk.name}".`, 'err'); return; }
+  if (!infiniteCoins()) ECO.coins -= sk.price;
+  ECO.owned.push(id); saveEco(); coinSound(); equipSkin(id);
 }
 function buyPass() {
   if (ECO.pass) { hudFlash('Ya tienes el pase'); return; }
-  if (ECO.coins < CONFIG.passPrice) { hudFlash(`Te faltan ${CONFIG.passPrice - ECO.coins} monedas`); setStatus(`El pase cuesta ${CONFIG.passPrice} monedas.`, 'err'); return; }
-  ECO.coins -= CONFIG.passPrice; ECO.pass = true;
+  if (!infiniteCoins() && ECO.coins < CONFIG.passPrice) { hudFlash(`Te faltan ${CONFIG.passPrice - ECO.coins} monedas`); setStatus(`El pase cuesta ${CONFIG.passPrice} monedas.`, 'err'); return; }
+  if (!infiniteCoins()) ECO.coins -= CONFIG.passPrice;
+  ECO.pass = true;
   SKINS.filter(s => s.pass).forEach(s => { if (!owns(s.id)) ECO.owned.push(s.id); });
   saveEco(); coinSound(); renderShop(); PC.dirty = true; hudFlash('⭐ ¡Pase de juego desbloqueado!');
 }
 function renderShop() {
-  document.getElementById('coins').textContent = `🪙 ${ECO.coins} monedas` + (ECO.pass ? ' · ⭐ pase' : '');
+  document.getElementById('coins').textContent = `🪙 ${coinText()} monedas` + (ECO.pass ? ' · ⭐ pase' : '');
   const grid = document.getElementById('skinGrid');
   grid.replaceChildren(...SKINS.map(sk => {
     const b = document.createElement('button');
@@ -2845,7 +2850,7 @@ function drawPCScreen() {
     c.fillStyle = on ? '#4fd1ff' : '#1f2738'; c.fillRect(x, 16, 112, 44);
     c.fillStyle = on ? '#071018' : '#8fa3c0'; c.font = 'bold 22px system-ui, sans-serif'; c.fillText(t, x + 12, 46);
   });
-  c.fillStyle = '#ffd54a'; c.font = 'bold 22px system-ui, sans-serif'; c.textAlign = 'right'; c.fillText(`🪙 ${ECO.coins}`, W - 16, 46); c.textAlign = 'left';
+  c.fillStyle = '#ffd54a'; c.font = 'bold 22px system-ui, sans-serif'; c.textAlign = 'right'; c.fillText(`🪙 ${coinText()}`, W - 16, 46); c.textAlign = 'left';
   const blink = Math.floor(elapsed * 2) % 2 === 0;
   if (PC.mode === 'SALA') {
     c.fillStyle = '#8fa3c0'; c.font = '24px system-ui, sans-serif'; c.fillText('CÓDIGO DE SALA:', 24, 110);
