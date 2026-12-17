@@ -91,7 +91,7 @@
 <body>
 
 <div id="ui">
-  <h1>SLAP TAG <span>XR</span> <small style="font-size:11px;color:#8a93a3">v22</small></h1>
+  <h1>SLAP TAG <span>XR</span> <small style="font-size:11px;color:#8a93a3">v23</small></h1>
   <input id="roomInput" placeholder="Código de sala (ej. mono42)" maxlength="20" autocomplete="off">
   <div class="row">
     <button id="btnCreate">Crear sala</button>
@@ -139,7 +139,7 @@ const CONFIG = {
   gorillaMode: true,            // true = vista baja estilo gorila (el suelo queda cerca de tus manos)
   gorillaHeadHeight: 0.45,      // m: altura de los ojos del modelo (= tu vista en VR, así el mono y sus brazos tienen tu tamaño)
   vrHeadHeight: 0.45,           // m: altura de tu vista dentro del juego (siempre abajo, casi a ras del suelo)
-  armHangGap: 0.035,            // m en el juego: de pie con los brazos colgando, tus manos quedan esto SOBRE el suelo (así no flotas)
+  armHangGap: 0.012,            // m en el juego: de pie con los brazos colgando, tus manos quedan esto SOBRE el suelo (así no flotas)
   armStickSpeed: 0.4,           // joystick IZQUIERDO arriba/abajo = brazos más largos/cortos (se guarda)
   floorStickSpeed: 0.3,         // m/s: joystick IZQUIERDO arriba/abajo = subir/bajar el suelo (se guarda)
   pushBoost: 2.2,               // compensa que te encogemos: cuánto impulso dan tus empujones en VR
@@ -1486,7 +1486,7 @@ function drawHUD() {
   if (elapsed < hudNext) return;
   hudNext = elapsed + 0.15;
   const players = 1 + [...remotes.keys()].filter(k => k !== 'dummy').length;
-  const l0 = 'v22 · ';
+  const l0 = 'v23 · ';
   const l1 = l0 + (roomCode ? `Sala: ${roomCode}  ·  Jugadores: ${players}` : 'Sin sala (modo solo)');
   const l2 = `Vel: ${loco.vel.length().toFixed(1)} m/s  ${loco.touching[0] || loco.touching[1] ? '· agarrado' : ''}`;
   const hands = renderer.xr.isPresenting
