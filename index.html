@@ -91,7 +91,7 @@
 <body>
 
 <div id="ui">
-  <h1>SLAP TAG <span>XR</span> <small style="font-size:11px;color:#8a93a3">v30</small></h1>
+  <h1>SLAP TAG <span>XR</span> <small style="font-size:11px;color:#8a93a3">v31</small></h1>
   <input id="roomInput" placeholder="Código de sala (ej. mono42)" maxlength="20" autocomplete="off">
   <div class="row">
     <button id="btnCreate">Crear sala</button>
@@ -607,6 +607,7 @@ function poseGorilla(g, headPos, headQuat, hands, handQuats = null, curls = null
       _pole.normalize();
       _el.copy(_sh).addScaledVector(_ad, a).addScaledVector(_pole, h);
     }
+    if (_el.y < t) _el.y = t; // el codo no atraviesa el suelo
     placeSeg(L.upper, _sh, _el, t);
     placeSeg(L.fore, _el, H, t);
     L.elbow.position.copy(_el);
@@ -629,6 +630,8 @@ const handWorld = [new THREE.Vector3(), new THREE.Vector3()];
 const prevHandWorld = [new THREE.Vector3(), new THREE.Vector3()];
 const handVel = [new THREE.Vector3(), new THREE.Vector3()];
 const handQuat = [new THREE.Quaternion(), new THREE.Quaternion()];          // orientación de cada mano (mundo)
+const handShown = [new THREE.Vector3(), new THREE.Vector3()]; // mano DIBUJADA: nunca atraviesa el suelo ni las paredes
+const _hsPush = new THREE.Vector3(), _hsN = new THREE.Vector3();
 const fingerTarget = [0, 1, 1, 0, 1, 1];  // [índice, grip, pulgar] izq + der (escritorio: apuntando)
 const fingerCurl = fingerTarget.slice();
 const myHandMat = new THREE.MeshStandardMaterial({ color: myColor, roughness: 0.5, emissive: myColor, emissiveIntensity: 0.15 });
@@ -1537,7 +1540,7 @@ function drawHUD() {
   if (elapsed < hudNext) return;
   hudNext = elapsed + 0.15;
   const players = 1 + [...remotes.keys()].filter(k => k !== 'dummy').length;
-  const l0 = 'v30 · ';
+  const l0 = 'v31 · ';
   const l1 = l0 + (roomCode ? `Sala: ${roomCode}  ·  Jugadores: ${players}` : 'Sin sala (modo solo)');
   let l2 = `Vel: ${loco.vel.length().toFixed(1)} m/s  ${loco.touching[0] || loco.touching[1] ? '· agarrado' : ''}`;
   if (GAME.active) {
@@ -1711,7 +1714,7 @@ function sendState(dt) {
     t: 's', id: myId, c: myColor,
     h: r3(_hw),
     q: [q.x, q.y, q.z, q.w].map(v => Math.round(v * 10000) / 10000),
-    l: r3(handWorld[0]), r: r3(handWorld[1]),
+    l: r3(handShown[0]), r: r3(handShown[1]), // los demás ven tus manos sobre el suelo
     hq: [...handQuat[0].toArray(), ...handQuat[1].toArray()].map(v => Math.round(v * 1000) / 1000),
     f: fingerCurl.map(v => Math.round(clamp(v, 0, 1) * 9)),
   });
@@ -1722,7 +1725,7 @@ ui.create.addEventListener('click', createRoom);
 /* ---------- Auto-actualización ----------
    GitHub Pages y el navegador del Quest guardan versiones viejas de la página.
    Al abrir (y cada minuto fuera de VR) revisamos si hay una versión más nueva y recargamos. */
-const MY_VERSION = 30;
+const MY_VERSION = 31;
 async function checkUpdate() {
   if (renderer.xr.isPresenting) return;
   try {
@@ -2251,9 +2254,14 @@ function loop() {
   }
   firstFrame = false;
   for (let j = 0; j < 6; j++) fingerCurl[j] += (fingerTarget[j] - fingerCurl[j]) * Math.min(1, dt * 20);
+  // Mano dibujada: si tu mano real está dentro del suelo/una caja, se dibuja sobre la superficie
+  for (let i = 0; i < 2; i++) {
+    handShown[i].copy(handWorld[i]);
+    pushOutSphere(handShown[i], CONFIG.handRadius, _hsPush, _hsN);
+  }
   if (myGorilla) {
     _hw.copy(rig.position).add(headL);
-    poseGorilla(myGorilla, _hw, camera.quaternion, handWorld, handQuat, fingerCurl);
+    poseGorilla(myGorilla, _hw, camera.quaternion, handShown, handQuat, fingerCurl);
   }
   updateComputer(dt);
   updateInfinite();
