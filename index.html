@@ -112,7 +112,7 @@ const CONFIG = {
   maxSpeed: 8.5,                // m/s, velocidad máxima tras soltar una superficie
   jumpMultiplier: 1.1,          // multiplica la velocidad promedio al soltar (estilo Gorilla Tag)
   velocityHistoryFrames: 4,     // nº de frames promediados para suavizar el salto
-  pushMemory: 0.2,              // s: empujes más viejos que esto no cuentan para el salto
+  pushMemory: 0.35,              // s: empujes más viejos que esto no cuentan para el salto
   handRadius: 0.07,             // radio de la esfera de cada mano (m)
   handStickSlop: 0.02,          // distancia a la que la mano "sigue pegada" a la superficie
   wallSlideSpeed: 0.6,          // m/s que resbala la mano en paredes (0 = te quedas colgado)
@@ -619,14 +619,15 @@ const loco = {
   vel: new THREE.Vector3(),
   touching: [false, false],
   anchors: [new THREE.Vector3(), new THREE.Vector3()],
-  normals: [new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 1, 0)], // normal de la superficie que toca cada mano
+  normals: [new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 1, 0)],
+  prevLocal: [new THREE.Vector3(), new THREE.Vector3()], // normal de la superficie que toca cada mano
   hist: Array.from({ length: CONFIG.velocityHistoryFrames }, () => new THREE.Vector3()),
   histTime: new Float32Array(CONFIG.velocityHistoryFrames),
   histCount: 0, histIdx: 0,
   grounded: false,
   lastPushHaptic: [0, 0],
 };
-const _start = new THREE.Vector3(), _corr = new THREE.Vector3(), _target = new THREE.Vector3();
+const _slide = new THREE.Vector3(), _start = new THREE.Vector3(), _corr = new THREE.Vector3(), _target = new THREE.Vector3();
 const _tn = new THREE.Vector3(), _tc = new THREE.Vector3(), _push = new THREE.Vector3(), _tv = new THREE.Vector3();
 const _wish = new THREE.Vector3(), _feet = new THREE.Vector3(), _headP = new THREE.Vector3(), _bn = new THREE.Vector3();
 
@@ -647,15 +648,16 @@ function updateLocomotion(dt) {
 
   // 2) Manos: anclaje / nuevo contacto
   _corr.set(0, 0, 0);
-  let n = 0, stuck = false;
+  let n = 0, stuck = false, freshPush = false;
   const nowTouch = [false, false];
+  _slide.set(0, 0, 0);
   for (let i = 0; i < 2; i++) {
     _target.copy(rig.position).add(handLocal[i]);
     const depth = sphereContact(_target, CONFIG.handRadius, _tn);
     if (loco.touching[i] && depth > -CONFIG.handStickSlop) {
       const nrm = loco.normals[i];
       // En paredes (normal casi horizontal) la mano resbala hacia abajo: no te quedas colgado
-      if (nrm.y < 0.5) loco.anchors[i].y -= CONFIG.wallSlideSpeed * dt;
+      if (nrm.y < 0.5) { loco.anchors[i].y -= CONFIG.wallSlideSpeed * dt; _slide.y -= CONFIG.wallSlideSpeed * dt; }
       // Corrección = volver al ancla (empuje hacia dentro + fricción lateral)...
       _tc.subVectors(loco.anchors[i], _target);
       const nd = _tc.dot(nrm);
@@ -673,12 +675,15 @@ function updateLocomotion(dt) {
       _corr.add(_push); n++; nowTouch[i] = true;
       loco.anchors[i].copy(_target);
       loco.normals[i].copy(_tn);
+      // ¿La mano entró a la superficie porque TÚ la moviste hacia ella? (golpe/empuje, no aterrizaje)
+      if (_tc.subVectors(handLocal[i], loco.prevLocal[i]).dot(_tn) < -0.002) freshPush = true;
       const sp = handVel[i].length();
       if (sp > CONFIG.hapticPushSpeed) haptic(i, CONFIG.hapticPushIntensity * sp / CONFIG.hapticPushSpeed, CONFIG.hapticPushMs);
     }
   }
   if (n) {
     _corr.divideScalar(n);
+    _slide.divideScalar(n);
     const L = _corr.length();
     if (L > CONFIG.maxCorrectionPerFrame) _corr.multiplyScalar(CONFIG.maxCorrectionPerFrame / L);
     rig.position.add(_corr);
@@ -693,10 +698,11 @@ function updateLocomotion(dt) {
   if (anyNow) {
     if (!wasTouching) { loco.histCount = 0; loco.histIdx = 0; }
     loco.vel.set(0, 0, 0);
-    _tv.subVectors(rig.position, _start);
+    // Desplazamiento causado por tus manos (sin el resbalón de pared, que no debe contar)
+    _tv.subVectors(rig.position, _start).sub(_slide);
     // Sólo guardamos frames en los que de verdad te empujaste (>0.5 mm),
     // para que despegar la mano despacio no "mate" el salto.
-    if (stuck && _tv.length() > 0.0005) {
+    if ((stuck || freshPush) && _tv.length() > 0.0005) {
       _tv.divideScalar(dt);
       loco.hist[loco.histIdx].copy(_tv);
       loco.histTime[loco.histIdx] = elapsed;
@@ -725,6 +731,8 @@ function updateLocomotion(dt) {
   }
   loco.touching[0] = nowTouch[0];
   loco.touching[1] = nowTouch[1];
+  loco.prevLocal[0].copy(handLocal[0]);
+  loco.prevLocal[1].copy(handLocal[1]);
 
   if (rig.position.y < -30) { rig.position.set(0, 0, 2.5); loco.vel.set(0, 0, 0); }
 }
