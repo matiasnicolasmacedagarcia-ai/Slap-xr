@@ -91,6 +91,7 @@
       <li><b>Escritorio (pruebas):</b> clic en la escena para capturar el ratón, WASD mover, Espacio saltar, clic izq./der. = golpe mano der./izq. (o F / Q). Esc libera el ratón.</li>
     </ul>
   </details>
+  <p style="font-size:11px;color:#8a93a3;margin:8px 0 0">Modelo: <a style="color:#8fb8ff" href="https://sketchfab.com/3d-models/gorilla-tag-monke-ad8f71c1ed4d487db73a8b416f661c5f" target="_blank" rel="noopener">“Gorilla Tag - Monke”</a> por João Luis, <a style="color:#8fb8ff" href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>.</p>
 </div>
 
 <div id="xrBox">
@@ -100,6 +101,7 @@
 
 <script type="module">
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 /* ============================================================================
    CONFIGURACIÓN — todo lo fácil de ajustar está aquí
@@ -120,6 +122,9 @@ const CONFIG = {
   groundFriction: 6,            // fricción horizontal al estar en el suelo
   gorillaMode: true,            // true = vista baja estilo gorila (el suelo queda cerca de tus manos)
   gorillaHeadHeight: 1.1,       // m: altura de la cabeza dentro del juego en modo gorila
+  monkeUrl: './monke.glb',      // modelo del personaje (mismo origen → sin CORS)
+  monkeEyeRatio: 0.84,          // a qué fracción de la altura del modelo están sus ojos
+  monkeTint: 0.25,              // 0 = color del jugador puro, 1 = textura gris original
   desktopWalkSpeed: 3.5,        // sólo modo escritorio
   desktopJump: 5,               // sólo modo escritorio
 
@@ -268,7 +273,8 @@ const view = new THREE.Group();
 rig.add(view);
 view.add(camera);
 const headL = new THREE.Vector3(0, 1.6, 0); // cabeza en espacio del rig (= camera.position + view.position)
-camera.position.set(0, 1.6, 0);          // altura en modo escritorio (en VR la pone el visor)
+const DESKTOP_HEAD = CONFIG.gorillaMode ? CONFIG.gorillaHeadHeight : 1.6;
+camera.position.set(0, DESKTOP_HEAD, 0);  // altura en modo escritorio (en VR la pone el visor)
 scene.add(rig);
 
 window.addEventListener('resize', () => {
@@ -397,6 +403,41 @@ function makeHead(material) {
 }
 const myColor = new THREE.Color().setHSL(Math.random(), 0.65, 0.55).getHex();
 
+/* ---------- Modelo del personaje (GLB) ----------
+   "Gorilla Tag - Monke" por João Luis (Sketchfab), licencia CC BY 4.0.
+   Se escala para que sus ojos queden a la altura de la cabeza del jugador y,
+   de pie, sus nudillos toquen el suelo. Si no carga, se usa el avatar simple. */
+let monkeTemplate = null;
+const _white = new THREE.Color(0xffffff);
+new GLTFLoader().load(CONFIG.monkeUrl, (gltf) => {
+  const inner = gltf.scene;
+  inner.rotation.y = Math.PI; // la cara del modelo mira a +Z; la cámara mira a -Z
+  inner.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(inner);
+  const h = box.max.y - box.min.y;
+  const eyeY = box.min.y + h * CONFIG.monkeEyeRatio;
+  const s = CONFIG.gorillaHeadHeight / Math.max(0.01, eyeY - box.min.y);
+  inner.scale.setScalar(s);
+  // el origen del grupo queda en los ojos
+  inner.position.set(-(box.min.x + box.max.x) / 2 * s, -eyeY * s, -(box.min.z + box.max.z) / 2 * s);
+  monkeTemplate = new THREE.Group();
+  monkeTemplate.add(inner);
+  for (const rp of remotes.values()) rp.attachMonke();
+}, undefined, (err) => console.warn('No se pudo cargar el modelo; uso el avatar simple.', err));
+
+function makeMonke(color) {
+  const m = monkeTemplate.clone(true);
+  const mats = [];
+  m.traverse(o => {
+    if (!o.isMesh) return;
+    o.material = o.material.clone();
+    // La cara (GorillaTexture) conserva su textura; el pelaje se tiñe con el color del jugador
+    if (o.material.name !== 'GorillaTexture') { o.material.color.setHex(color).lerp(_white, CONFIG.monkeTint); mats.push(o.material); }
+  });
+  m.userData.furMats = mats;
+  return m;
+}
+
 /* ============================================================================
    JUGADOR LOCAL: manos, controles XR, modo escritorio
    ========================================================================== */
@@ -488,7 +529,7 @@ renderer.xr.addEventListener('sessionstart', () => {
   if (document.pointerLockElement) document.exitPointerLock();
 });
 renderer.xr.addEventListener('sessionend', () => {
-  camera.position.set(0, 1.6, 0);
+  camera.position.set(0, DESKTOP_HEAD, 0);
   view.position.set(0, 0, 0);
   calib.state = 'idle';
 });
@@ -719,8 +760,21 @@ class RemotePlayer {
     this.lastSeen = elapsed;
     this.brokenUntil = 0;
     this.group.visible = false; // hasta recibir el primer estado
+    this.monke = null;
+    this.attachMonke();
   }
-  setColor(c) { if (Number.isFinite(c) && c !== this.color) { this.color = c; this.mat.color.setHex(c); } }
+  attachMonke() {
+    if (!monkeTemplate || this.monke) return;
+    this.monke = makeMonke(this.color);
+    this.group.add(this.monke);
+    this.head.visible = false;
+    this.torso.visible = false;
+  }
+  setColor(c) {
+    if (!Number.isFinite(c) || c === this.color) return;
+    this.color = c; this.mat.color.setHex(c);
+    if (this.monke) for (const m of this.monke.userData.furMats) m.color.setHex(c).lerp(_white, CONFIG.monkeTint);
+  }
   setState(m) {
     if (!isNumArr(m.h, 3) || !isNumArr(m.q, 4) || !isNumArr(m.l, 3) || !isNumArr(m.r, 3)) return;
     this.target.head.fromArray(m.h);
@@ -750,12 +804,19 @@ class RemotePlayer {
     this.torso.rotation.set(0, _eu.y, 0);
     this.hands[0].position.copy(this.cur.hands[0]);
     this.hands[1].position.copy(this.cur.hands[1]);
+    if (this.monke) {
+      this.monke.position.copy(this.cur.head);   // ojos del modelo = cabeza del jugador
+      this.monke.rotation.set(0, _eu.y, 0);       // el cuerpo sólo gira en horizontal
+    }
     if (this.brokenUntil && elapsed > this.brokenUntil) {
       this.brokenUntil = 0;
       this.group.visible = this.hasState;
     }
   }
-  dispose() { scene.remove(this.group); this.mat.dispose(); }
+  dispose() {
+    scene.remove(this.group); this.mat.dispose();
+    this.monke?.traverse(o => { if (o.isMesh) o.material.dispose(); });
+  }
 }
 function getOrCreateRemote(id, color) {
   let p = remotes.get(id);
@@ -770,10 +831,10 @@ function updateDummy() {
   if (!d) return;
   const t = elapsed;
   d.setState({
-    h: [0, 1.55 + Math.sin(t * 2) * 0.04, 0],
+    h: [0, DESKTOP_HEAD + Math.sin(t * 2) * 0.04, 0],
     q: new THREE.Quaternion().setFromEuler(new THREE.Euler(0, Math.PI + Math.sin(t * 0.7) * 0.4, 0)).toArray(),
-    l: [-0.32, 1.05 + Math.sin(t * 3) * 0.1, Math.cos(t * 3) * 0.12],
-    r: [0.32, 1.05 + Math.cos(t * 3) * 0.1, Math.sin(t * 3) * 0.12],
+    l: [-0.32, 0.15 + Math.abs(Math.sin(t * 3)) * 0.25, -0.15 + Math.cos(t * 3) * 0.12],
+    r: [0.32, 0.15 + Math.abs(Math.cos(t * 3)) * 0.25, -0.15 + Math.sin(t * 3) * 0.12],
     c: 0xffb300,
   });
 }
@@ -1033,8 +1094,8 @@ function detectHits() {
   for (const rp of remotes.values()) {
     if (!rp.hasState || rp.brokenUntil > elapsed) continue;
     const head = rp.cur.head;
-    _segA.set(head.x, head.y - 0.35, head.z);
-    _segB.set(head.x, head.y - 0.8, head.z);
+    _segA.set(head.x, head.y - 0.3, head.z);
+    _segB.set(head.x, Math.max(0.2, head.y - 0.9), head.z);
     for (let i = 0; i < 2; i++) {
       const speed = handVel[i].length();
       if (speed < CONFIG.hitSpeedThreshold) continue;
@@ -1045,7 +1106,7 @@ function detectHits() {
       if (h.distanceTo(head) < CONFIG.handRadius + 0.17) { _hp.copy(head); hit = true; }
       else {
         closestOnSegment(h, _segA, _segB, _cp);
-        if (h.distanceTo(_cp) < CONFIG.handRadius + 0.2) { _hp.copy(_cp); hit = true; }
+        if (h.distanceTo(_cp) < CONFIG.handRadius + 0.26) { _hp.copy(_cp); hit = true; }
       }
       if (!hit) continue;
       hitCooldowns.set(key, elapsed + CONFIG.hitCooldown);
