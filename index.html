@@ -484,9 +484,32 @@ renderer.xr.addEventListener('sessionend', () => {
   camera.position.set(0, 1.6, 0);
 });
 
+// Lee la pose de cada mando directamente del XRFrame (más fiable que esperar
+// el evento 'connected' de Three.js). Funciona con mandos y con hand tracking.
+const handTracked = [false, false];
 function updateXRHands() {
+  handTracked[0] = handTracked[1] = false;
+  const frame = renderer.xr.getFrame();
+  const ref = renderer.xr.getReferenceSpace();
+  const session = renderer.xr.getSession();
+  if (frame && ref && session) {
+    for (const src of session.inputSources) {
+      const idx = src.handedness === 'left' ? 0 : src.handedness === 'right' ? 1 : -1;
+      if (idx < 0) continue;
+      inputSourceForHand[idx] = src; // para la háptica
+      const space = src.gripSpace || src.targetRaySpace;
+      let pose = null;
+      try { pose = space ? frame.getPose(space, ref) : null; } catch (_) {}
+      if (pose) {
+        const p = pose.transform.position;
+        handLocal[idx].set(p.x, p.y, p.z);
+        handTracked[idx] = true;
+      }
+    }
+  }
   for (let i = 0; i < 2; i++) {
-    if (gripForHand[i]) handLocal[i].copy(gripForHand[i].position);
+    if (handTracked[i]) continue;
+    if (gripForHand[i] && gripForHand[i].visible) { handLocal[i].copy(gripForHand[i].position); handTracked[i] = true; }
     else handLocal[i].set(camera.position.x + (i === 0 ? -0.25 : 0.25), camera.position.y - 0.45, camera.position.z - 0.2);
   }
 }
@@ -1151,7 +1174,10 @@ function drawHUD() {
   const players = 1 + [...remotes.keys()].filter(k => k !== 'dummy').length;
   const l1 = roomCode ? `Sala: ${roomCode}  ·  Jugadores: ${players}` : 'Sin sala (modo solo)';
   const l2 = `Vel: ${loco.vel.length().toFixed(1)} m/s  ${loco.touching[0] || loco.touching[1] ? '· agarrado' : ''}`;
-  const l3 = elapsed < hudFlashUntil ? hudFlashText : '';
+  const hands = renderer.xr.isPresenting
+    ? `Manos: Izq ${handTracked[0] ? 'OK' : '—'} · Der ${handTracked[1] ? 'OK' : '—'} · Cabeza ${camera.position.y.toFixed(2)} m`
+    : '';
+  const l3 = elapsed < hudFlashUntil ? hudFlashText : hands;
   const key = l1 + '|' + l2 + '|' + l3;
   if (key === hudKey) return;
   hudKey = key;
@@ -1163,7 +1189,8 @@ function drawHUD() {
   c.fillText(l1, 256, 52);
   c.fillStyle = '#9fd3ff'; c.font = '28px system-ui, sans-serif';
   c.fillText(l2, 256, 96);
-  if (l3) { c.fillStyle = '#ffdd33'; c.font = 'bold 44px system-ui, sans-serif'; c.fillText(l3, 256, 158); }
+  if (l3 && elapsed < hudFlashUntil) { c.fillStyle = '#ffdd33'; c.font = 'bold 44px system-ui, sans-serif'; c.fillText(l3, 256, 158); }
+  else if (l3) { c.fillStyle = (handTracked[0] && handTracked[1]) ? '#7ee787' : '#ff8080'; c.font = '22px system-ui, sans-serif'; c.fillText(l3, 256, 150); }
   hudTex.needsUpdate = true;
 }
 
