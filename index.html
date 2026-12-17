@@ -100,7 +100,7 @@
 <body>
 
 <div id="ui">
-  <h1>SLAP TAG <span>XR</span> <small style="font-size:11px;color:#8a93a3">v45</small></h1>
+  <h1>SLAP TAG <span>XR</span> <small style="font-size:11px;color:#8a93a3">v46</small></h1>
   <input id="nameInput" placeholder="Tu nombre" maxlength="16" autocomplete="off" style="text-transform:none">
   <input id="roomInput" placeholder="Código de sala (ej. mono42)" maxlength="20" autocomplete="off">
   <div class="row">
@@ -133,7 +133,7 @@
       <li><b>VR:</b> empuja el suelo/cajas con las manos para moverte y saltar. Golpea a otros con la mano rápida. Dedos: gatillo = índice, grip = los otros dedos, tocar A/B/X/Y = pulgar.</li>
       <li><b>Altura:</b> joystick DERECHO abajo = más bajo, arriba = más alto. Los brazos se ajustan solos para que siempre alcances el suelo. Se guarda.</li>
       <li><b>Nombre:</b> escríbelo en el panel o en la computadora (MODOS → 3). Se ve sobre tu cabeza.</li>
-      <li><b>Cámara:</b> B (mando derecho) o tecla C saca la cámara; A o tecla K toma la foto y se descarga. En las fotos sales tú (selfies).</li>
+      <li><b>Live cam:</b> B (mando derecho) o tecla C saca la pantalla; clic del joystick derecho o tecla V cambia el ángulo (1ª persona, mano, selfie, 3ª persona, arriba, órbita, fija); A o tecla K toma foto.</li>
       <li><b>Mod menu:</b> creador y mods abren una tablita en la mano izquierda con el botón X (o tecla X): volar (gatillo derecho), saltar alto, salto lento, baja/alta gravedad, speed boost, monedas infinitas y mapa arcoíris para todos.</li>
       <li><b>Mods:</b> el creador (👑) da o quita mod. Creador y mods (🛡️) cambian de martillo con el botón Y (o tecla H): rojo = banear, azul = expulsar, dorado = dar/quitar mod (solo creador). Golpea al jugador con el martillo.</li>
       <li><b>Skins y monedas:</b> cada día recibes monedas. Compra skins de animales en el panel o en la computadora (SKINS). El pase de juego desbloquea skins exclusivas. Hay una moneda escondida en cada mapa.</li>
@@ -1689,7 +1689,7 @@ function drawHUD() {
   if (elapsed < hudNext) return;
   hudNext = elapsed + 0.15;
   const players = 1 + [...remotes.keys()].filter(k => k !== 'dummy').length;
-  const l0 = `v45 · ${roleIcon(myRole())}${ID.name} · 🪙${coinText()} · `;
+  const l0 = `v46 · ${roleIcon(myRole())}${ID.name} · 🪙${coinText()} · `;
   const l1 = l0 + (roomCode ? `Sala: ${roomCode}  ·  Jugadores: ${players}` : 'Sin sala (modo solo)');
   let l2 = `Vel: ${loco.vel.length().toFixed(1)} m/s  ${loco.touching[0] || loco.touching[1] ? '· agarrado' : ''}`;
   if (GAME.active) {
@@ -1887,7 +1887,7 @@ ui.create.addEventListener('click', createRoom);
 /* ---------- Auto-actualización ----------
    GitHub Pages y el navegador del Quest guardan versiones viejas de la página.
    Al abrir (y cada minuto fuera de VR) revisamos si hay una versión más nueva y recargamos. */
-const MY_VERSION = 45;
+const MY_VERSION = 46;
 async function checkUpdate() {
   if (renderer.xr.isPresenting) return;
   try {
@@ -2283,50 +2283,101 @@ function updateRainbow() {
 }
 
 /* ============================================================================
-   CÁMARA DE FOTOS
-   B (mando derecho) o tecla C: sacar/guardar la cámara en tu mano derecha.
+   LIVE CAM (cámara en vivo)
+   B (mando derecho) o tecla C: sacar/guardar la cámara. Es una pantalla grande en tu mano derecha.
+   Clic del joystick derecho o tecla V: cambiar de ángulo.
    A (mando derecho) o tecla K: tomar foto (se descarga como imagen).
-   La pantalla de la cámara muestra lo que ve. En las fotos sí sales tú (selfies).
+   Ángulos: 1ª persona, en la mano, selfie, atrás (3ª persona), arriba, órbita, fija (se queda donde la dejas).
    ========================================================================== */
-const PHOTO = { on: false, bWas: false, aWas: false, next: 0, flashUntil: 0 };
-PHOTO.rt = new THREE.WebGLRenderTarget(320, 240);
-PHOTO.cam = new THREE.PerspectiveCamera(60, 4 / 3, 0.02, 80);
-PHOTO.dev = new THREE.Group(); // la cámara física
+const CAM_MODES = [
+  { id: 'fp',     name: '1ª persona' },
+  { id: 'hand',   name: 'En la mano' },
+  { id: 'selfie', name: 'Selfie' },
+  { id: 'back',   name: '3ª persona' },
+  { id: 'top',    name: 'Desde arriba' },
+  { id: 'orbit',  name: 'Órbita' },
+  { id: 'fixed',  name: 'Fija' },
+];
+const PHOTO = { on: false, mode: 0, bWas: false, aWas: false, sWas: false, next: 0, orbitA: 0, fixedSet: false };
+PHOTO.rt = new THREE.WebGLRenderTarget(480, 360);
+PHOTO.cam = new THREE.PerspectiveCamera(70, 4 / 3, 0.03, 120);
+scene.add(PHOTO.cam);
+// --- la pantalla grande en tu mano ---
+PHOTO.dev = new THREE.Group();
 {
-  const bodyM = new THREE.MeshStandardMaterial({ color: 0x22252b, roughness: 0.5, metalness: 0.3 });
-  const box = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.075, 0.04), bodyM);
-  const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.022, 0.03, 20).rotateX(Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x0c0d10, metalness: 0.6, roughness: 0.2 }));
-  lens.position.z = -0.03;
-  const glass = new THREE.Mesh(new THREE.CircleGeometry(0.016, 20).rotateY(Math.PI), new THREE.MeshStandardMaterial({ color: 0x3a6aa8, metalness: 0.9, roughness: 0.05 }));
-  glass.position.z = -0.0455;
-  const btn = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.008, 12), new THREE.MeshStandardMaterial({ color: 0xe53935 }));
-  btn.position.set(0.035, 0.041, 0);
-  PHOTO.screen = new THREE.Mesh(new THREE.PlaneGeometry(0.095, 0.064), new THREE.MeshBasicMaterial({ map: PHOTO.rt.texture }));
-  PHOTO.screen.position.z = 0.0205; // pantalla atrás, mirando hacia ti
-  PHOTO.dev.add(box, lens, glass, btn, PHOTO.screen);
-  PHOTO.cam.position.z = -0.05; PHOTO.dev.add(PHOTO.cam);
-  PHOTO.flash = new THREE.PointLight(0xffffff, 0, 3); PHOTO.flash.position.z = -0.06; PHOTO.dev.add(PHOTO.flash);
+  const frameM = new THREE.MeshStandardMaterial({ color: 0x1b1d22, roughness: 0.45, metalness: 0.35 });
+  const frame = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.2, 0.025), frameM);
+  PHOTO.screen = new THREE.Mesh(new THREE.PlaneGeometry(0.24, 0.18), new THREE.MeshBasicMaterial({ map: PHOTO.rt.texture, toneMapped: false }));
+  PHOTO.screen.position.z = 0.0135; // mira hacia ti
+  const grip = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.09, 0.03), frameM);
+  grip.position.set(0, -0.13, -0.005);
+  // letrero del ángulo
+  PHOTO.labelCv = document.createElement('canvas'); PHOTO.labelCv.width = 512; PHOTO.labelCv.height = 64;
+  PHOTO.labelTex = new THREE.CanvasTexture(PHOTO.labelCv);
+  PHOTO.label = new THREE.Mesh(new THREE.PlaneGeometry(0.24, 0.03), new THREE.MeshBasicMaterial({ map: PHOTO.labelTex, transparent: true, toneMapped: false }));
+  PHOTO.label.position.set(0, 0.118, 0.0135);
+  // lente atrás (para el modo "en la mano")
+  const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.025, 0.03, 20).rotateX(Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x0c0d10, metalness: 0.6, roughness: 0.2 }));
+  lens.position.set(0.08, 0.06, -0.025);
+  PHOTO.dev.add(frame, PHOTO.screen, grip, PHOTO.label, lens);
   PHOTO.dev.visible = false; scene.add(PHOTO.dev);
 }
-function togglePhotoCam() { PHOTO.on = !PHOTO.on; PHOTO.dev.visible = PHOTO.on; hudFlash(PHOTO.on ? '📷 Cámara: A (o K) para tomar foto' : 'Cámara guardada'); }
+// --- la cámara voladora (se ve en el mundo, para que todos sepan que hay cámara) ---
+PHOTO.drone = new THREE.Group();
+{
+  const m = new THREE.MeshStandardMaterial({ color: 0x2a2d33, roughness: 0.4, metalness: 0.4 });
+  const body = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.1, 0.1), m);
+  const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.04, 0.05, 20).rotateX(Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x0c0d10, metalness: 0.6, roughness: 0.2 }));
+  lens.position.z = -0.07;
+  const glass = new THREE.Mesh(new THREE.CircleGeometry(0.028, 20).rotateY(Math.PI), new THREE.MeshStandardMaterial({ color: 0x3a6aa8, metalness: 0.9, roughness: 0.05 }));
+  glass.position.z = -0.096;
+  PHOTO.rec = new THREE.Mesh(new THREE.SphereGeometry(0.012, 10, 8), new THREE.MeshBasicMaterial({ color: 0xff2020 }));
+  PHOTO.rec.position.set(0.05, 0.035, -0.051);
+  PHOTO.drone.add(body, lens, glass, PHOTO.rec);
+  PHOTO.flash = new THREE.PointLight(0xffffff, 0, 4); PHOTO.flash.position.z = -0.1; PHOTO.drone.add(PHOTO.flash);
+  PHOTO.drone.visible = false; scene.add(PHOTO.drone);
+}
+function drawCamLabel() {
+  const c = PHOTO.labelCv.getContext('2d');
+  c.clearRect(0, 0, 512, 64);
+  c.fillStyle = 'rgba(0,0,0,0.6)'; c.fillRect(0, 0, 512, 64);
+  c.fillStyle = '#ff3030'; c.beginPath(); c.arc(30, 32, 12, 0, Math.PI * 2); c.fill();
+  c.fillStyle = '#fff'; c.font = 'bold 34px system-ui, sans-serif';
+  c.fillText(`LIVE · ${CAM_MODES[PHOTO.mode].name}  (${PHOTO.mode + 1}/${CAM_MODES.length})`, 54, 44);
+  PHOTO.labelTex.needsUpdate = true;
+}
+drawCamLabel();
+function togglePhotoCam() {
+  PHOTO.on = !PHOTO.on; PHOTO.dev.visible = PHOTO.on;
+  if (!PHOTO.on) PHOTO.drone.visible = false;
+  hudFlash(PHOTO.on ? `📷 Live cam: ${CAM_MODES[PHOTO.mode].name}` : 'Cámara guardada');
+}
+function nextCamMode() {
+  PHOTO.mode = (PHOTO.mode + 1) % CAM_MODES.length;
+  PHOTO.fixedSet = false;
+  drawCamLabel(); hudFlash(`🎥 ${CAM_MODES[PHOTO.mode].name}`);
+}
 window.addEventListener('keydown', e => {
   if (document.activeElement?.tagName === 'INPUT') return;
   if (e.code === 'KeyC') togglePhotoCam();
+  if (e.code === 'KeyV' && PHOTO.on) nextCamMode();
   if (e.code === 'KeyK' && PHOTO.on) PHOTO.shoot = true;
 });
 function renderPhotoView(target) {
-  // vista desde la cámara (en las fotos sí se ve tu propio mono y no la pantalla de la cámara)
+  const id = CAM_MODES[PHOTO.mode].id;
   const xrOn = renderer.xr.enabled;
-  const wasRoot = myGorilla?.root.visible, wasHud = hud.visible, wasScreen = PHOTO.screen.visible;
-  if (myGorilla) myGorilla.root.visible = true;
-  hud.visible = false; PHOTO.screen.visible = false;
+  const wasRoot = myGorilla?.root.visible, wasHud = hud.visible, wasDev = PHOTO.dev.visible, wasDrone = PHOTO.drone.visible;
+  if (myGorilla) myGorilla.root.visible = id !== 'fp'; // en 1ª persona ves como tú; en los demás sales tú
+  hud.visible = false; PHOTO.drone.visible = false;
+  if (id !== 'fp') PHOTO.dev.visible = id !== 'hand' ? wasDev : false;
+  PHOTO.screen.visible = false;
   renderer.xr.enabled = false;
   renderer.setRenderTarget(target);
   renderer.render(scene, PHOTO.cam);
   renderer.setRenderTarget(null);
   renderer.xr.enabled = xrOn;
   if (myGorilla) myGorilla.root.visible = wasRoot;
-  hud.visible = wasHud; PHOTO.screen.visible = wasScreen;
+  hud.visible = wasHud; PHOTO.dev.visible = wasDev; PHOTO.drone.visible = wasDrone; PHOTO.screen.visible = true;
 }
 function takePhoto() {
   const W = 1280, H = 960;
@@ -2358,27 +2409,65 @@ function playShutter() {
   const src = actx.createBufferSource(); src.buffer = b; const g = actx.createGain(); g.gain.value = 0.35;
   src.connect(g).connect(actx.destination); src.start(t);
 }
-const _pcOff = new THREE.Vector3();
-function updatePhotoCam() {
+const _ch = new THREE.Vector3(), _cf = new THREE.Vector3(), _cpos = new THREE.Vector3(), _cq = new THREE.Quaternion(), _pcOff = new THREE.Vector3(), _cm = new THREE.Matrix4(), _up = new THREE.Vector3(0, 1, 0);
+function camLookFrom(pos, target, k) {
+  // mueve la cámara suave hacia pos, mirando a target
+  PHOTO.cam.position.lerp(pos, k);
+  _cm.lookAt(PHOTO.cam.position, target, _up);
+  _cq.setFromRotationMatrix(_cm);
+  PHOTO.cam.quaternion.slerp(_cq, k);
+}
+function updatePhotoCam(dt) {
   const gp = inputSourceForHand[1]?.gamepad;
-  const bb = gp?.buttons?.[5]?.pressed || false, ab = gp?.buttons?.[4]?.pressed || false;
+  const bb = gp?.buttons?.[5]?.pressed || false, ab = gp?.buttons?.[4]?.pressed || false, sb = gp?.buttons?.[3]?.pressed || false;
   if (bb && !PHOTO.bWas) togglePhotoCam();
+  if (sb && !PHOTO.sWas && PHOTO.on) nextCamMode();
   if (ab && !PHOTO.aWas && PHOTO.on) PHOTO.shoot = true;
-  PHOTO.bWas = bb; PHOTO.aWas = ab;
+  PHOTO.bWas = bb; PHOTO.aWas = ab; PHOTO.sWas = sb;
   if (!PHOTO.on) return;
-  // en tu mano derecha, con el lente hacia donde apunta la mano
+  // pantalla en tu mano derecha (en la computadora, abajo a la derecha de tu vista)
   if (renderer.xr.isPresenting) {
     PHOTO.dev.position.copy(handShown[1]);
     PHOTO.dev.quaternion.copy(handQuat[1]);
-    PHOTO.dev.translateY(0.05);
+    PHOTO.dev.translateY(0.16); PHOTO.dev.translateZ(-0.02);
   } else {
-    _pcOff.set(0.18, -0.12, -0.35).applyQuaternion(camera.quaternion);
+    _pcOff.set(0.22, -0.14, -0.45).applyQuaternion(camera.quaternion);
     PHOTO.dev.position.copy(rig.position).add(headL).add(_pcOff);
     PHOTO.dev.quaternion.copy(camera.quaternion);
   }
   PHOTO.dev.updateMatrixWorld(true);
+  // la cámara según el ángulo elegido
+  const id = CAM_MODES[PHOTO.mode].id;
+  const head = _ch.copy(rig.position).add(headL);
+  const s = Math.max(0.6, headTarget / 0.45); // las distancias crecen si eres grande
+  // hacia dónde miras (solo horizontal)
+  _cf.set(0, 0, -1).applyQuaternion(camera.quaternion); _cf.y = 0;
+  if (_cf.lengthSq() < 1e-4) _cf.set(0, 0, -1); _cf.normalize();
+  const k = Math.min(1, dt * 8);
+  if (id === 'fp') {
+    PHOTO.cam.position.copy(head); PHOTO.cam.quaternion.copy(camera.quaternion);
+  } else if (id === 'hand') {
+    PHOTO.cam.position.copy(PHOTO.dev.position); PHOTO.cam.quaternion.copy(PHOTO.dev.quaternion);
+    PHOTO.cam.translateZ(-0.03);
+  } else if (id === 'selfie') {
+    camLookFrom(_cpos.copy(head).addScaledVector(_cf, 1.0 * s).add(_pcOff.set(0, 0.15 * s, 0)), head, k);
+  } else if (id === 'back') {
+    camLookFrom(_cpos.copy(head).addScaledVector(_cf, -1.4 * s).add(_pcOff.set(0, 0.45 * s, 0)), _pcOff.copy(head).addScaledVector(_cf, 0.8 * s), k);
+  } else if (id === 'top') {
+    camLookFrom(_cpos.copy(head).addScaledVector(_cf, -0.6 * s).add(_pcOff.set(0, 2.2 * s, 0)), head, k);
+  } else if (id === 'orbit') {
+    PHOTO.orbitA += dt * 0.5;
+    camLookFrom(_cpos.copy(head).add(_pcOff.set(Math.sin(PHOTO.orbitA) * 1.6 * s, 0.35 * s, Math.cos(PHOTO.orbitA) * 1.6 * s)), head, k);
+  } else if (id === 'fixed') {
+    if (!PHOTO.fixedSet) { PHOTO.fixedPos = head.clone().addScaledVector(_cf, 1.5 * s).add(new THREE.Vector3(0, 0.3 * s, 0)); PHOTO.fixedSet = true; PHOTO.cam.position.copy(PHOTO.fixedPos); }
+    camLookFrom(PHOTO.fixedPos, head, k);
+  }
+  PHOTO.cam.updateMatrixWorld(true);
+  // la cámara voladora se ve en el mundo (menos en 1ª persona y en la mano)
+  PHOTO.drone.visible = id !== 'fp' && id !== 'hand';
+  if (PHOTO.drone.visible) { PHOTO.drone.position.copy(PHOTO.cam.position); PHOTO.drone.quaternion.copy(PHOTO.cam.quaternion); PHOTO.rec.visible = (elapsed % 1) < 0.6; }
   if (PHOTO.shoot) { PHOTO.shoot = false; takePhoto(); }
-  if (elapsed > PHOTO.next) { PHOTO.next = elapsed + 0.1; renderPhotoView(PHOTO.rt); } // pantalla en vivo (10 fps)
+  if (elapsed > PHOTO.next) { PHOTO.next = elapsed + 1 / 15; renderPhotoView(PHOTO.rt); } // pantalla en vivo (15 fps)
 }
 
 /* ============================================================================
@@ -3122,7 +3211,7 @@ function loop() {
   updateMonsterMode();
   updateModTools();
   updateModTablet();
-  updatePhotoCam();
+  updatePhotoCam(dt);
   updateRainbow();
   if (elapsed > modPanelNext) { modPanelNext = elapsed + 1; renderModPanel(); }
 
