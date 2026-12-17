@@ -100,7 +100,7 @@
 <body>
 
 <div id="ui">
-  <h1>SLAP TAG <span>XR</span> <small style="font-size:11px;color:#8a93a3">v52</small></h1>
+  <h1>SLAP TAG <span>XR</span> <small style="font-size:11px;color:#8a93a3">v53</small></h1>
   <input id="nameInput" placeholder="Tu nombre" maxlength="16" autocomplete="off" style="text-transform:none">
   <input id="roomInput" placeholder="Código de sala (ej. mono42)" maxlength="20" autocomplete="off">
   <div class="row">
@@ -161,7 +161,8 @@ import * as THREE from 'three';
 const CONFIG = {
   // ---------- Física / locomoción ----------
   gravity: 9.8,                 // m/s² (gravedad del jugador, partículas y piezas)
-  maxSpeed: 5,                  // m/s, velocidad máxima tras soltar una superficie
+  maxSpeed: 4.3,                // m/s, velocidad máxima tras soltar una superficie
+  flingSoftStart: 3.2,          // m/s: hasta aquí el empujón es normal; arriba se suaviza (que no salgas disparado)
   jumpMultiplier: 1.2,          // multiplica la velocidad promedio al soltar (estilo Gorilla Tag)
   velocityHistoryFrames: 5,     // nº de frames promediados para suavizar el salto
   pushMemory: 0.35,              // s: empujes más viejos que esto no cuentan para el salto
@@ -408,7 +409,17 @@ for (const b of BOXES) {
   const LEAF = [0x3f8f3a, 0x4ea83f, 0x2f7a33].map(c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.9, flatShading: true }));
   const EDGE = new THREE.LineBasicMaterial({ color: 0x3e2723 });
   const LEAFG = new THREE.IcosahedronGeometry(1, 1);
-  const add = (m, solid = true) => { scene.add(m); parkObjects.push(m); if (solid) colliders.push(new THREE.Box3().setFromObject(m)); return m; };
+  const MIN_T = 0.3; // grosor mínimo de colisión: así la mano no atraviesa tablas delgadas
+  const add = (m, solid = true) => {
+    scene.add(m); parkObjects.push(m);
+    if (solid) {
+      const b = new THREE.Box3().setFromObject(m);
+      if (b.max.y - b.min.y < MIN_T) b.min.y = b.max.y - MIN_T; // tablas: se engruesan hacia abajo (la parte de arriba queda igual)
+      for (const k of ['x', 'z']) if (b.max[k] - b.min[k] < MIN_T) { const c = (b.max[k] + b.min[k]) / 2; b.min[k] = c - MIN_T / 2; b.max[k] = c + MIN_T / 2; }
+      colliders.push(b);
+    }
+    return m;
+  };
   const box = (w, h, d, x, y, z, mat, solid = true, edges = true) => {
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, y, z);
     if (edges) m.add(new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry), EDGE));
@@ -1068,6 +1079,7 @@ const _slide = new THREE.Vector3(), _start = new THREE.Vector3(), _corr = new TH
 const _tn = new THREE.Vector3(), _tc = new THREE.Vector3(), _push = new THREE.Vector3(), _tv = new THREE.Vector3();
 const _wish = new THREE.Vector3(), _feet = new THREE.Vector3(), _headP = new THREE.Vector3(), _bn = new THREE.Vector3();
 
+const _bodyPush = new THREE.Vector3();
 function updateLocomotion(dt) {
   _start.copy(rig.position);
   const wasTouching = loco.touching[0] || loco.touching[1];
@@ -1137,7 +1149,9 @@ function updateLocomotion(dt) {
   }
 
   // 3) Colisión del cuerpo (pies + cabeza)
+  _bodyPush.copy(rig.position);
   resolveBody();
+  _bodyPush.subVectors(rig.position, _bodyPush); // lo que te movió un choque (no cuenta como empujón tuyo)
 
   // 4) Historial de velocidad / impulso al soltar
   const anyNow = nowTouch[0] || nowTouch[1];
@@ -1147,7 +1161,7 @@ function updateLocomotion(dt) {
     if (!wasTouching) { loco.histCount = 0; loco.histIdx = 0; loco.peak = 0; }
     loco.vel.set(0, 0, 0);
     // Desplazamiento causado por tus manos (sin el resbalón de pared, que no debe contar)
-    _tv.subVectors(rig.position, _start).sub(_slide);
+    _tv.subVectors(rig.position, _start).sub(_slide).sub(_bodyPush);
     const curSpeed = _tv.length() / dt;
     // Sólo guardamos frames en los que de verdad te empujaste (>0.5 mm),
     // para que despegar la mano despacio no "mate" el salto.
@@ -1189,8 +1203,10 @@ function updateLocomotion(dt) {
       loco.vel.divideScalar(used).multiplyScalar(CONFIG.jumpMultiplier * (renderer.xr.isPresenting ? CONFIG.pushBoost : 1) * (GAME.monsters.has(myId) ? CONFIG.monsterPushBoost : 1));
       if (CHEATS.highJump) loco.vel.y = Math.max(loco.vel.y, 0) * 2.2 + Math.min(loco.vel.y, 0); // saltar alto
       if (CHEATS.speed) { loco.vel.x *= 1.7; loco.vel.z *= 1.7; }                                 // speed boost
-      const vmax = CONFIG.maxSpeed * (CHEATS.speed || CHEATS.highJump ? 1.8 : 1);
-      if (loco.vel.length() > vmax) loco.vel.setLength(vmax);
+      const cm = CHEATS.speed || CHEATS.highJump ? 1.8 : 1;
+      const vmax = CONFIG.maxSpeed * cm, knee = CONFIG.flingSoftStart * cm, sp = loco.vel.length();
+      // freno suave: los empujones normales quedan igual; los muy bruscos ya no te disparan
+      if (sp > knee) loco.vel.setLength(knee + (vmax - knee) * Math.tanh((sp - knee) / (vmax - knee)));
     }
     loco.histCount = 0; loco.peak = 0;
     if (fling) {
@@ -1795,7 +1811,7 @@ function drawHUD() {
   if (elapsed < hudNext) return;
   hudNext = elapsed + 0.15;
   const players = 1 + [...remotes.keys()].filter(k => k !== 'dummy').length;
-  const l0 = `v52 · ${roleIcon(myRole())}${ID.name} · 🪙${coinText()} · `;
+  const l0 = `v53 · ${roleIcon(myRole())}${ID.name} · 🪙${coinText()} · `;
   const l1 = l0 + (roomCode ? `Sala: ${roomCode}  ·  Jugadores: ${players}` : 'Sin sala (modo solo)');
   let l2 = `Vel: ${loco.vel.length().toFixed(1)} m/s  ${loco.touching[0] || loco.touching[1] ? '· agarrado' : ''}`;
   if (GAME.active) {
@@ -1993,7 +2009,7 @@ ui.create.addEventListener('click', createRoom);
 /* ---------- Auto-actualización ----------
    GitHub Pages y el navegador del Quest guardan versiones viejas de la página.
    Al abrir (y cada minuto fuera de VR) revisamos si hay una versión más nueva y recargamos. */
-const MY_VERSION = 52;
+const MY_VERSION = 53;
 async function checkUpdate() {
   if (renderer.xr.isPresenting) return;
   try {
