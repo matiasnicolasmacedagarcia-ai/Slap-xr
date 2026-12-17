@@ -137,6 +137,10 @@ const CONFIG = {
   heightStickSpeed: 0.6,        // m/s al ajustar la altura con el joystick derecho (arriba/abajo)
   showOwnArms: true,            // ver tus propios brazos de gorila en primera persona
   armThickness: 0.06,           // grosor de los brazos (m)
+  upperArmLength: 0.30,         // m: hombro → codo
+  forearmLength: 0.32,          // m: codo → mano (si la mano está más lejos, el brazo se estira)
+  furDarkness: 0.35,            // 0 = color del jugador puro, 1 = pelaje casi negro
+  outline: 0,                   // grosor de contorno de caricatura (0 = sin contorno, estilo realista)
   desktopWalkSpeed: 3.5,        // sólo modo escritorio
   desktopJump: 5,               // sólo modo escritorio
 
@@ -425,83 +429,136 @@ const myColor = new THREE.Color().setHSL(Math.random(), 0.65, 0.55).getHex();
    De pie (ojos a gorillaHeadHeight) los pies tocan el suelo.
    ========================================================================== */
 const GG = {
-  blob: new THREE.IcosahedronGeometry(1, 1),
-  ball: new THREE.IcosahedronGeometry(1, 2),
-  box: new THREE.BoxGeometry(1, 1, 1),
-  cone: new THREE.ConeGeometry(1, 1, 5),
-  arm: (() => { const g = new THREE.CylinderGeometry(0.75, 1, 1, 7, 1); g.translate(0, 0.5, 0); return g; })(),
+  ball: new THREE.SphereGeometry(1, 20, 14),
+  // segmentos de brazo: de y=0 a y=1 (se estiran con scale.y)
+  upper: (() => { const g = new THREE.CylinderGeometry(0.85, 1, 1, 12, 1, true); g.translate(0, 0.5, 0); return g; })(),
+  fore: (() => { const g = new THREE.CylinderGeometry(1, 0.92, 1, 12, 1, true); g.translate(0, 0.5, 0); return g; })(),
 };
-const MAT_SKIN = new THREE.MeshStandardMaterial({ color: 0x2e2826, roughness: 0.8, flatShading: true }); // manos/pies
-const MAT_FACE = new THREE.MeshStandardMaterial({ color: 0x6b5d55, roughness: 0.75, flatShading: true }); // cara/pecho
-const MAT_DARK = new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.5 });
-const MAT_WHITE = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3 });
-const FUR_DARKEN = 0.55;
+const G_SKIN = new THREE.MeshStandardMaterial({ color: 0x2b2422, roughness: 0.6 });   // cara, pecho, manos
+const G_MUZZLE = new THREE.MeshStandardMaterial({ color: 0x3b322e, roughness: 0.55 }); // hocico
+const G_BLACK = new THREE.MeshStandardMaterial({ color: 0x0c0a09, roughness: 0.4 });
+const G_IRIS = new THREE.MeshStandardMaterial({ color: 0x8a4f12, roughness: 0.25, emissive: 0x2a1404 });
+const G_SHINE = new THREE.MeshBasicMaterial({ color: 0xffffff });
+const G_OUTLINE = new THREE.MeshBasicMaterial({ color: 0x0c0a09, side: THREE.BackSide });
 
+// Pieza: geometría + material + escala/posición/rotación (opcional: contorno)
 function part(geo, mat, sx, sy, sz, x, y, z, rx = 0, ry = 0, rz = 0) {
   const m = new THREE.Mesh(geo, mat);
   m.scale.set(sx, sy, sz); m.position.set(x, y, z); m.rotation.set(rx, ry, rz);
+  if (CONFIG.outline > 0 && mat !== G_BLACK && mat !== G_IRIS && mat !== G_SHINE) {
+    const o = new THREE.Mesh(geo, G_OUTLINE);
+    o.scale.set(1 + CONFIG.outline / sx, 1 + CONFIG.outline / sy, 1 + CONFIG.outline / sz);
+    m.add(o);
+  }
   return m;
 }
+const furColor = (c) => new THREE.Color(c).lerp(new THREE.Color(0x221d1b), CONFIG.furDarkness);
 function buildGorilla(color) {
   const k = CONFIG.gorillaHeadHeight / 0.7; // diseñado para ojos a 0.7 m
-  const fur = new THREE.MeshStandardMaterial({ color, roughness: 0.95, flatShading: true });
-  const furDark = new THREE.MeshStandardMaterial({ color: new THREE.Color(color).multiplyScalar(FUR_DARKEN), roughness: 0.95, flatShading: true });
+  const fur = new THREE.MeshStandardMaterial({ color: furColor(color), roughness: 0.95 });
+  const furDark = new THREE.MeshStandardMaterial({ color: furColor(color).multiplyScalar(0.7), roughness: 0.95 });
   const root = new THREE.Group(), body = new THREE.Group(), head = new THREE.Group();
   root.add(body, head);
   body.scale.setScalar(k); head.scale.setScalar(k);
+  const B = GG.ball;
+  // Cuerpo: musculoso y encorvado, con joroba de espalda
   body.add(
-    part(GG.blob, fur, 0.25, 0.27, 0.21, 0, -0.29, 0.07, 0.3),          // torso (inclinado)
-    part(GG.blob, MAT_FACE, 0.15, 0.17, 0.07, 0, -0.30, -0.10, 0.3),   // pecho
-    part(GG.blob, fur, 0.19, 0.13, 0.16, 0, -0.50, 0.14),               // cadera
-    part(GG.blob, fur, 0.095, 0.095, 0.095, -0.23, -0.17, 0.02),        // hombros
-    part(GG.blob, fur, 0.095, 0.095, 0.095, 0.23, -0.17, 0.02),
-    part(GG.blob, fur, 0.07, 0.11, 0.07, -0.11, -0.60, 0.14),           // piernas
-    part(GG.blob, fur, 0.07, 0.11, 0.07, 0.11, -0.60, 0.14),
-    part(GG.box, MAT_SKIN, 0.09, 0.04, 0.13, -0.11, -0.68, 0.10),        // pies (base en y = -0.70)
-    part(GG.box, MAT_SKIN, 0.09, 0.04, 0.13, 0.11, -0.68, 0.10),
+    part(B, fur, 0.26, 0.26, 0.22, 0, -0.30, 0.08, 0.35),         // torso
+    part(B, fur, 0.20, 0.12, 0.16, 0, -0.13, 0.12),               // joroba / trapecios
+    part(B, G_SKIN, 0.11, 0.09, 0.06, -0.07, -0.22, -0.09, 0.35), // pectorales
+    part(B, G_SKIN, 0.11, 0.09, 0.06, 0.07, -0.22, -0.09, 0.35),
+    part(B, furDark, 0.12, 0.12, 0.06, 0, -0.37, -0.07, 0.3),     // abdomen
+    part(B, fur, 0.12, 0.11, 0.12, -0.23, -0.19, 0.03),           // deltoides
+    part(B, fur, 0.12, 0.11, 0.12, 0.23, -0.19, 0.03),
+    part(B, fur, 0.18, 0.12, 0.15, 0, -0.50, 0.14),               // cadera
+    part(B, fur, 0.08, 0.11, 0.085, -0.12, -0.58, 0.13),          // muslos
+    part(B, fur, 0.08, 0.11, 0.085, 0.12, -0.58, 0.13),
+    part(B, G_SKIN, 0.07, 0.03, 0.11, -0.12, -0.67, 0.07),        // pies (base en y = -0.70)
+    part(B, G_SKIN, 0.07, 0.03, 0.11, 0.12, -0.67, 0.07),
   );
+  // Cabeza: cresta, ceja pesada, ojos pequeños y fieros
   head.add(
-    part(GG.blob, fur, 0.15, 0.14, 0.15, 0, 0.02, 0.03),               // cráneo
-    part(GG.cone, furDark, 0.06, 0.09, 0.10, 0, 0.15, 0.06),           // cresta
-    part(GG.blob, MAT_FACE, 0.115, 0.10, 0.06, 0, -0.005, -0.10),      // cara
-    part(GG.box, furDark, 0.20, 0.045, 0.07, 0, 0.055, -0.12, -0.15),  // ceja
-    part(GG.blob, MAT_FACE, 0.085, 0.055, 0.06, 0, -0.065, -0.14),     // hocico
-    part(GG.ball, MAT_DARK, 0.014, 0.010, 0.010, -0.022, -0.045, -0.195), // fosas nasales
-    part(GG.ball, MAT_DARK, 0.014, 0.010, 0.010, 0.022, -0.045, -0.195),
-    part(GG.ball, MAT_WHITE, 0.022, 0.022, 0.015, -0.045, 0.015, -0.152), // ojos
-    part(GG.ball, MAT_WHITE, 0.022, 0.022, 0.015, 0.045, 0.015, -0.152),
-    part(GG.ball, MAT_DARK, 0.011, 0.011, 0.008, -0.045, 0.015, -0.166),  // pupilas
-    part(GG.ball, MAT_DARK, 0.011, 0.011, 0.008, 0.045, 0.015, -0.166),
-    part(GG.blob, MAT_FACE, 0.025, 0.04, 0.02, -0.15, 0.01, 0.02),       // orejas
-    part(GG.blob, MAT_FACE, 0.025, 0.04, 0.02, 0.15, 0.01, 0.02),
+    part(B, fur, 0.14, 0.135, 0.15, 0, 0.02, 0.03),               // cráneo
+    part(B, furDark, 0.05, 0.075, 0.10, 0, 0.13, 0.06, -0.3),     // cresta sagital
+    part(B, G_SKIN, 0.105, 0.095, 0.055, 0, -0.005, -0.105),      // cara
+    part(B, G_SKIN, 0.12, 0.03, 0.045, 0, 0.045, -0.13),          // ceja
+    part(B, G_MUZZLE, 0.085, 0.06, 0.06, 0, -0.06, -0.135),       // hocico
+    part(B, G_BLACK, 0.016, 0.011, 0.008, -0.02, -0.04, -0.192),  // fosas nasales
+    part(B, G_BLACK, 0.016, 0.011, 0.008, 0.02, -0.04, -0.192),
+    part(B, G_BLACK, 0.045, 0.005, 0.01, 0, -0.092, -0.178),      // boca
+    part(B, G_IRIS, 0.017, 0.014, 0.01, -0.042, 0.018, -0.153),   // ojos
+    part(B, G_IRIS, 0.017, 0.014, 0.01, 0.042, 0.018, -0.153),
+    part(B, G_BLACK, 0.009, 0.009, 0.006, -0.042, 0.018, -0.161), // pupilas
+    part(B, G_BLACK, 0.009, 0.009, 0.006, 0.042, 0.018, -0.161),
+    part(B, G_SHINE, 0.003, 0.003, 0.003, -0.037, 0.023, -0.166), // brillo
+    part(B, G_SHINE, 0.003, 0.003, 0.003, 0.047, 0.023, -0.166),
+    part(B, G_SKIN, 0.022, 0.032, 0.015, -0.14, 0.01, 0.03),      // orejas
+    part(B, G_SKIN, 0.022, 0.032, 0.015, 0.14, 0.01, 0.03),
   );
-  const fr = CONFIG.handRadius * 1.15;
-  const arms = [new THREE.Mesh(GG.arm, fur), new THREE.Mesh(GG.arm, fur)];
-  const fists = [part(GG.ball, MAT_SKIN, fr, fr, fr, 0, 0, 0), part(GG.ball, MAT_SKIN, fr, fr, fr, 0, 0, 0)];
-  const shoulders = [new THREE.Vector3(-0.23, -0.17, 0.02), new THREE.Vector3(0.23, -0.17, 0.02)];
-  return { root, body, head, arms, fists, shoulders, fur, furDark, k, mats: [fur, furDark] };
+  // Brazos con codo: brazo + codo + antebrazo + puño (en coordenadas de mundo)
+  const mkSeg = (geo) => {
+    const m = new THREE.Mesh(geo, fur);
+    if (CONFIG.outline > 0) { const o = new THREE.Mesh(geo, G_OUTLINE); o.scale.set(1.15, 1, 1.15); m.add(o); }
+    return m;
+  };
+  const fr = CONFIG.handRadius * 1.3;
+  const limbs = [0, 1].map(() => ({
+    upper: mkSeg(GG.upper), fore: mkSeg(GG.fore),
+    elbow: part(B, fur, 1, 1, 1, 0, 0, 0),
+    fist: part(B, G_SKIN, fr, fr * 0.85, fr * 1.1, 0, 0, 0),
+  }));
+  const arms = limbs.flatMap(l => [l.upper, l.fore, l.elbow]);
+  const fists = limbs.map(l => l.fist);
+  const shoulders = [new THREE.Vector3(-0.23, -0.19, 0.03), new THREE.Vector3(0.23, -0.19, 0.03)];
+  return { root, body, head, limbs, arms, fists, shoulders, fur, furDark, k, mats: [fur, furDark] };
 }
 function setGorillaColor(g, color) {
-  g.fur.color.setHex(color);
-  g.furDark.color.setHex(color).multiplyScalar(FUR_DARKEN);
+  g.fur.color.copy(furColor(color));
+  g.furDark.color.copy(furColor(color)).multiplyScalar(0.7);
 }
+
 const _sh = new THREE.Vector3(), _ad = new THREE.Vector3(), _geu = new THREE.Euler(0, 0, 0, 'YXZ');
-// Coloca el gorila: ojos en headPos, cabeza con headQuat, brazos estirados hasta hands[i]
+const _el = new THREE.Vector3(), _pole = new THREE.Vector3(), _seg = new THREE.Vector3();
+function placeSeg(mesh, from, to, thick) {
+  _seg.subVectors(to, from);
+  const len = Math.max(0.005, _seg.length());
+  mesh.position.copy(from);
+  mesh.quaternion.setFromUnitVectors(UP, _seg.divideScalar(len));
+  mesh.scale.set(thick, len, thick);
+}
+// Coloca el gorila: ojos en headPos, cabeza con headQuat, brazos con codo hasta hands[i]
 function poseGorilla(g, headPos, headQuat, hands) {
   _geu.setFromQuaternion(headQuat);
   g.root.position.copy(headPos);
   g.body.rotation.set(0, _geu.y, 0);
   g.head.quaternion.copy(headQuat);
   g.root.updateMatrixWorld(true);
+  const U = CONFIG.upperArmLength * g.k, F = CONFIG.forearmLength * g.k, t = CONFIG.armThickness * g.k;
   for (let i = 0; i < 2; i++) {
+    const L = g.limbs[i], H = hands[i];
     g.body.localToWorld(_sh.copy(g.shoulders[i]));
-    _ad.subVectors(hands[i], _sh);
-    const len = Math.max(0.01, _ad.length());
-    g.arms[i].position.copy(_sh);
-    g.arms[i].quaternion.setFromUnitVectors(UP, _ad.divideScalar(len));
-    const t = CONFIG.armThickness * g.k;
-    g.arms[i].scale.set(t, len, t);
-    g.fists[i].position.copy(hands[i]);
+    _ad.subVectors(H, _sh);
+    const d = Math.max(0.001, _ad.length());
+    _ad.divideScalar(d);
+    if (d >= U + F - 0.001) {
+      // Brazo estirado: recto (y se estira si la mano está más lejos)
+      _el.copy(_sh).addScaledVector(_ad, d * U / (U + F));
+    } else {
+      // Cinemática inversa de 2 huesos: el codo apunta hacia fuera, abajo y atrás
+      const a = (d * d + U * U - F * F) / (2 * d);
+      const h = Math.sqrt(Math.max(0, U * U - a * a));
+      _pole.set(i === 0 ? -1 : 1, -0.8, 0.6).applyEuler(g.body.rotation).normalize();
+      _pole.addScaledVector(_ad, -_pole.dot(_ad));
+      if (_pole.lengthSq() < 1e-6) _pole.set(0, -1, 0);
+      _pole.normalize();
+      _el.copy(_sh).addScaledVector(_ad, a).addScaledVector(_pole, h);
+    }
+    placeSeg(L.upper, _sh, _el, t);
+    placeSeg(L.fore, _el, H, t * 1.05);
+    L.elbow.position.copy(_el);
+    L.elbow.scale.setScalar(t * 0.95);
+    L.fist.position.copy(H);
+    L.fist.quaternion.copy(L.fore.quaternion);
   }
 }
 
