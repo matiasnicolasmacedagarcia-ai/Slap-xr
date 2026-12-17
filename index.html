@@ -91,7 +91,7 @@
 <body>
 
 <div id="ui">
-  <h1>SLAP TAG <span>XR</span> <small style="font-size:11px;color:#8a93a3">v26</small></h1>
+  <h1>SLAP TAG <span>XR</span> <small style="font-size:11px;color:#8a93a3">v27</small></h1>
   <input id="roomInput" placeholder="Código de sala (ej. mono42)" maxlength="20" autocomplete="off">
   <div class="row">
     <button id="btnCreate">Crear sala</button>
@@ -144,7 +144,7 @@ const CONFIG = {
   pushBoost: 2.2,               // compensa que te encogemos: cuánto impulso dan tus empujones en VR
   handScale: 1.4,               // tamaño de las manos con dedos
   showOwnArms: true,            // ver tus propios brazos de gorila en primera persona
-  armThickness: 0.052,          // grosor de los brazos (m, antes de escalar al tamaño del mono)
+  armThickness: 0.04,           // grosor de los brazos (m, antes de escalar al tamaño del mono)
   upperArmLength: 0.26,         // m: hombro → codo (brazos largos: casi rectos hasta el suelo)
   forearmLength: 0.28,          // m: codo → mano
   furDarkness: 0,               // 0 = color del jugador puro, 1 = pelaje casi negro
@@ -472,23 +472,23 @@ function buildHand(mat, side, k) {
   const P = LOWPOLY;
   const group = new THREE.Group();
   group.scale.setScalar(CONFIG.handScale * k);
-  group.add(part(P, mat, 0.016, 0.026, 0.03, 0, 0, -0.012));            // palma
+  group.add(part(P, mat, 0.012, 0.024, 0.028, 0, 0, -0.012));           // palma
   const fingers = [];
   const ys = [0.017, 0.005, -0.007, -0.019], lens = [0.021, 0.023, 0.021, 0.016];
   ys.forEach((y, n) => {
     const L = lens[n];
     const base = new THREE.Group(); base.position.set(0, y, -0.036); group.add(base);
-    base.add(part(P, mat, 0.0068, 0.0068, L * 0.6, 0, 0, -L * 0.5));
+    base.add(part(P, mat, 0.0042, 0.0042, L * 0.55, 0, 0, -L * 0.5));
     const joint = new THREE.Group(); joint.position.set(0, 0, -L); base.add(joint);
-    joint.add(part(P, mat, 0.006, 0.006, L * 0.55, 0, 0, -L * 0.45));
+    joint.add(part(P, mat, 0.0037, 0.0037, L * 0.52, 0, 0, -L * 0.45));
     const tip = new THREE.Object3D(); tip.position.set(0, 0, -L * 0.95); joint.add(tip);
     fingers.push({ base, joint, tip });
   });
   const thumb = new THREE.Group(); thumb.position.set(-cs * 0.011, 0.018, -0.014);
   thumb.rotation.order = 'YXZ'; thumb.rotation.y = cs * 0.45;
-  thumb.add(part(P, mat, 0.0075, 0.0075, 0.014, 0, 0, -0.012));
+  thumb.add(part(P, mat, 0.0048, 0.0048, 0.013, 0, 0, -0.012));
   const tj = new THREE.Group(); tj.position.set(0, 0, -0.024); thumb.add(tj);
-  tj.add(part(P, mat, 0.0065, 0.0065, 0.011, 0, 0, -0.009));
+  tj.add(part(P, mat, 0.0042, 0.0042, 0.010, 0, 0, -0.009));
   group.add(thumb);
   return { group, fingers, thumb, thumbJoint: tj, cs };
 }
@@ -515,12 +515,12 @@ function buildGorilla(color) {
   const P = LOWPOLY;
   // Cuerpo delgado y SIN patas (flota, estilo fangame)
   body.add(
-    part(P, fur, 0.125, 0.20, 0.105, 0, -0.27, 0.03, 0.1),    // torso
-    part(P, fur, 0.062, 0.062, 0.062, -0.14, -0.17, 0.03),    // hombros
-    part(P, fur, 0.062, 0.062, 0.062, 0.14, -0.17, 0.03),
+    part(P, fur, 0.095, 0.19, 0.08, 0, -0.27, 0.03, 0.1),     // torso (flaco)
+    part(P, fur, 0.05, 0.05, 0.05, -0.115, -0.17, 0.03),      // hombros
+    part(P, fur, 0.05, 0.05, 0.05, 0.115, -0.17, 0.03),
   );
   head.add(
-    part(P, fur, 0.13, 0.125, 0.13, 0, 0.02, 0.02),           // cabeza
+    part(P, fur, 0.12, 0.125, 0.125, 0, 0.02, 0.02),          // cabeza
     part(P, G_FACE, 0.10, 0.092, 0.04, 0, -0.005, -0.10),     // cara plana
     part(P, G_EYE, 0.022, 0.022, 0.009, -0.04, 0.018, -0.136), // ojos
     part(P, G_EYE, 0.022, 0.022, 0.009, 0.04, 0.018, -0.136),
@@ -541,7 +541,7 @@ function buildGorilla(color) {
   const arms = limbs.flatMap(l => [l.upper, l.fore, l.elbow]);
   const handRigs = [buildHand(G_FACE, 0, k), buildHand(G_FACE, 1, k)];
   const hands = handRigs.map(h => h.group);
-  const shoulders = [new THREE.Vector3(-0.14, -0.17, 0.03), new THREE.Vector3(0.14, -0.17, 0.03)];
+  const shoulders = [new THREE.Vector3(-0.115, -0.17, 0.03), new THREE.Vector3(0.115, -0.17, 0.03)];
   return { root, body, head, limbs, arms, hands, handRigs, shoulders, fur, k, mats: [fur] };
 }
 function setGorillaColor(g, color) {
@@ -1487,7 +1487,7 @@ function drawHUD() {
   if (elapsed < hudNext) return;
   hudNext = elapsed + 0.15;
   const players = 1 + [...remotes.keys()].filter(k => k !== 'dummy').length;
-  const l0 = 'v26 · ';
+  const l0 = 'v27 · ';
   const l1 = l0 + (roomCode ? `Sala: ${roomCode}  ·  Jugadores: ${players}` : 'Sin sala (modo solo)');
   const l2 = `Vel: ${loco.vel.length().toFixed(1)} m/s  ${loco.touching[0] || loco.touching[1] ? '· agarrado' : ''}`;
   const hands = renderer.xr.isPresenting
@@ -1648,7 +1648,7 @@ ui.create.addEventListener('click', createRoom);
 /* ---------- Auto-actualización ----------
    GitHub Pages y el navegador del Quest guardan versiones viejas de la página.
    Al abrir (y cada minuto fuera de VR) revisamos si hay una versión más nueva y recargamos. */
-const MY_VERSION = 26;
+const MY_VERSION = 27;
 async function checkUpdate() {
   if (renderer.xr.isPresenting) return;
   try {
