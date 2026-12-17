@@ -91,7 +91,7 @@
 <body>
 
 <div id="ui">
-  <h1>SLAP TAG <span>XR</span> <small style="font-size:11px;color:#8a93a3">v33</small></h1>
+  <h1>SLAP TAG <span>XR</span> <small style="font-size:11px;color:#8a93a3">v34</small></h1>
   <input id="roomInput" placeholder="Código de sala (ej. mono42)" maxlength="20" autocomplete="off">
   <div class="row">
     <button id="btnCreate">Crear sala</button>
@@ -595,8 +595,9 @@ function poseGorilla(g, headPos, headQuat, hands, handQuats = null, curls = null
     _ad.subVectors(H, _sh);
     const d = Math.max(0.001, _ad.length());
     _ad.divideScalar(d);
-    if (d >= U + F - 0.001) {
-      // Brazo estirado: recto (y se estira si la mano está más lejos)
+    if (d >= U + F - 0.001 || H.y < _sh.y - 0.04) {
+      // Brazo RECTO: si está estirado, o si la mano está por debajo del hombro
+      // (en el suelo el brazo nunca se dobla ni se "encoge": va directo del hombro a la mano)
       _el.copy(_sh).addScaledVector(_ad, d * U / (U + F));
     } else {
       // Cinemática inversa de 2 huesos: el codo apunta hacia fuera, abajo y atrás
@@ -1544,7 +1545,7 @@ function drawHUD() {
   if (elapsed < hudNext) return;
   hudNext = elapsed + 0.15;
   const players = 1 + [...remotes.keys()].filter(k => k !== 'dummy').length;
-  const l0 = 'v33 · ';
+  const l0 = 'v34 · ';
   const l1 = l0 + (roomCode ? `Sala: ${roomCode}  ·  Jugadores: ${players}` : 'Sin sala (modo solo)');
   let l2 = `Vel: ${loco.vel.length().toFixed(1)} m/s  ${loco.touching[0] || loco.touching[1] ? '· agarrado' : ''}`;
   if (GAME.active) {
@@ -1729,7 +1730,7 @@ ui.create.addEventListener('click', createRoom);
 /* ---------- Auto-actualización ----------
    GitHub Pages y el navegador del Quest guardan versiones viejas de la página.
    Al abrir (y cada minuto fuera de VR) revisamos si hay una versión más nueva y recargamos. */
-const MY_VERSION = 33;
+const MY_VERSION = 34;
 async function checkUpdate() {
   if (renderer.xr.isPresenting) return;
   try {
