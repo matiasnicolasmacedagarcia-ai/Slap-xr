@@ -137,7 +137,9 @@ const CONFIG = {
   groundFriction: 6,            // fricción horizontal al estar en el suelo
   gorillaMode: true,            // true = vista baja estilo gorila (el suelo queda cerca de tus manos)
   gorillaHeadHeight: 0.7,       // m: altura de los ojos del modelo (escala del mono)
-  vrHeightOffset: -0.95,        // m: en VR tu vista siempre baja esta cantidad (siempre abajo, sin calibrar)
+  vrScale: 0.57,                // en VR te encogemos: cabeza ≈ 0.7 m y manos colgando SIN tocar el suelo
+  vrHeightOffset: -0.25,        // m: ajuste fino de altura en VR (con vrScale: suelo ≈ a media pierna real)
+  pushBoost: 1.5,               // compensa la escala: cuánto impulso dan tus empujones
   handScale: 1.4,               // tamaño de las manos con dedos
   showOwnArms: true,            // ver tus propios brazos de gorila en primera persona
   armThickness: 0.034,          // grosor de los brazos (m)
@@ -695,19 +697,21 @@ function updateDesktopPose(dt) {
 
 renderer.xr.addEventListener('sessionstart', () => {
   ensureAudio();
-  view.position.y = CONFIG.gorillaMode ? CONFIG.vrHeightOffset : 0;
+  applyHeight(true);
   if (document.pointerLockElement) document.exitPointerLock();
 });
 renderer.xr.addEventListener('sessionend', () => {
   camera.position.set(0, DESKTOP_HEAD, 0);
-  view.position.set(0, 0, 0);
+  applyHeight(false);
 });
 
 /* ---------- Altura fija ----------
    En VR la vista (y los mandos) siempre bajan CONFIG.vrHeightOffset metros:
    siempre estás abajo, a la altura de un gorila. Sin calibración. */
-function applyHeight() {
-  view.position.y = (CONFIG.gorillaMode && renderer.xr.isPresenting) ? CONFIG.vrHeightOffset : 0;
+function applyHeight(on) {
+  const vr = CONFIG.gorillaMode && on;
+  view.scale.setScalar(vr ? CONFIG.vrScale : 1);
+  view.position.y = vr ? CONFIG.vrHeightOffset : 0;
 }
 
 // Lee la pose de cada mando directamente del XRFrame (más fiable que esperar
@@ -728,7 +732,7 @@ function updateXRHands() {
       try { pose = space ? frame.getPose(space, ref) : null; } catch (_) {}
       if (pose) {
         const p = pose.transform.position, o = pose.transform.orientation;
-        handLocal[idx].set(p.x, p.y, p.z).add(view.position);
+        handLocal[idx].set(p.x, p.y, p.z).multiplyScalar(view.scale.x).add(view.position);
         handQuat[idx].set(o.x, o.y, o.z, o.w);
         handTracked[idx] = true;
       }
@@ -743,7 +747,7 @@ function updateXRHands() {
   }
   for (let i = 0; i < 2; i++) {
     if (handTracked[i]) continue;
-    if (gripForHand[i] && gripForHand[i].visible) { handLocal[i].copy(gripForHand[i].position).add(view.position); handTracked[i] = true; }
+    if (gripForHand[i] && gripForHand[i].visible) { handLocal[i].copy(gripForHand[i].position).multiplyScalar(view.scale.x).add(view.position); handTracked[i] = true; }
     else handLocal[i].set(headL.x + (i === 0 ? -0.25 : 0.25), headL.y - 0.45, headL.z - 0.2);
   }
 }
@@ -864,7 +868,7 @@ function updateLocomotion(dt) {
       loco.vel.add(loco.hist[k]); used++;
     }
     if (used) {
-      loco.vel.divideScalar(used).multiplyScalar(CONFIG.jumpMultiplier);
+      loco.vel.divideScalar(used).multiplyScalar(CONFIG.jumpMultiplier * (renderer.xr.isPresenting ? CONFIG.pushBoost : 1));
       if (loco.vel.length() > CONFIG.maxSpeed) loco.vel.setLength(CONFIG.maxSpeed);
     }
     loco.histCount = 0;
@@ -1797,7 +1801,7 @@ function loop() {
 
   // 1) Pose de cabeza/manos
   if (!renderer.xr.isPresenting) updateDesktopPose(dt);
-  headL.copy(camera.position).add(view.position);
+  headL.copy(camera.position).multiplyScalar(view.scale.x).add(view.position);
   if (renderer.xr.isPresenting) updateXRHands();
 
   // 2) Locomoción
