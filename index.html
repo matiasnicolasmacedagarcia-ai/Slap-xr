@@ -118,6 +118,8 @@ const CONFIG = {
   bodyRadius: 0.22,             // radio de la esfera de los pies/cuerpo
   headRadius: 0.15,             // radio de colisión de la cabeza local
   groundFriction: 6,            // fricción horizontal al estar en el suelo
+  gorillaMode: true,            // true = vista baja estilo gorila (el suelo queda cerca de tus manos)
+  gorillaHeadHeight: 1.1,       // m: altura de la cabeza dentro del juego en modo gorila
   desktopWalkSpeed: 3.5,        // sólo modo escritorio
   desktopJump: 5,               // sólo modo escritorio
 
@@ -261,7 +263,11 @@ scene.add(sun);
 const camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.03, 120);
 const rig = new THREE.Group();          // el "cuerpo" del jugador; sus pies están en rig.position
 rig.position.set(0, 0, 2.5);
-rig.add(camera);
+// "view" baja la cámara y los mandos para el modo gorila (view.position.y negativo)
+const view = new THREE.Group();
+rig.add(view);
+view.add(camera);
+const headL = new THREE.Vector3(0, 1.6, 0); // cabeza en espacio del rig (= camera.position + view.position)
 camera.position.set(0, 1.6, 0);          // altura en modo escritorio (en VR la pone el visor)
 scene.add(rig);
 
@@ -407,7 +413,7 @@ const gripForHand = [null, null];
 const inputSourceForHand = [null, null];
 for (let i = 0; i < 2; i++) {
   const grip = renderer.xr.getControllerGrip(i);
-  rig.add(grip);
+  view.add(grip);
   grip.addEventListener('connected', (e) => {
     const idx = e.data.handedness === 'left' ? 0 : 1;
     gripForHand[idx] = grip; inputSourceForHand[idx] = e.data;
@@ -478,11 +484,41 @@ function updateDesktopPose(dt) {
 
 renderer.xr.addEventListener('sessionstart', () => {
   ensureAudio();
+  calib.state = 'measuring'; calib.t = 0; calib.maxY = 0;
   if (document.pointerLockElement) document.exitPointerLock();
 });
 renderer.xr.addEventListener('sessionend', () => {
   camera.position.set(0, 1.6, 0);
+  view.position.set(0, 0, 0);
+  calib.state = 'idle';
 });
+
+/* ---------- Modo gorila: calibración de altura ----------
+   Al entrar en VR medimos tu altura real durante 1.5 s y bajamos la vista
+   (y los mandos) para que tu cabeza quede a CONFIG.gorillaHeadHeight.
+   Pulsa el joystick (clic) en cualquier mando para recalibrar estando de pie. */
+const calib = { state: 'idle', t: 0, maxY: 0, lastBtn: 0 };
+function applyCalibration(realHeadY) {
+  view.position.y = CONFIG.gorillaMode ? clamp(CONFIG.gorillaHeadHeight - realHeadY, -1.2, 0) : 0;
+  hudFlash(CONFIG.gorillaMode ? 'Altura calibrada' : 'Altura normal');
+}
+function updateCalibration(dt) {
+  if (!renderer.xr.isPresenting) return;
+  if (calib.state === 'measuring') {
+    calib.t += dt;
+    calib.maxY = Math.max(calib.maxY, camera.position.y);
+    if (calib.t > 1.5 && calib.maxY > 0.3) { applyCalibration(calib.maxY); calib.state = 'done'; }
+  }
+  // Recalibrar con clic del joystick
+  for (let i = 0; i < 2; i++) {
+    const b = inputSourceForHand[i]?.gamepad?.buttons?.[3];
+    if (b?.pressed && elapsed - calib.lastBtn > 1) {
+      calib.lastBtn = elapsed;
+      applyCalibration(camera.position.y);
+      haptic(i, 0.5, 60);
+    }
+  }
+}
 
 // Lee la pose de cada mando directamente del XRFrame (más fiable que esperar
 // el evento 'connected' de Three.js). Funciona con mandos y con hand tracking.
@@ -502,15 +538,15 @@ function updateXRHands() {
       try { pose = space ? frame.getPose(space, ref) : null; } catch (_) {}
       if (pose) {
         const p = pose.transform.position;
-        handLocal[idx].set(p.x, p.y, p.z);
+        handLocal[idx].set(p.x, p.y, p.z).add(view.position);
         handTracked[idx] = true;
       }
     }
   }
   for (let i = 0; i < 2; i++) {
     if (handTracked[i]) continue;
-    if (gripForHand[i] && gripForHand[i].visible) { handLocal[i].copy(gripForHand[i].position); handTracked[i] = true; }
-    else handLocal[i].set(camera.position.x + (i === 0 ? -0.25 : 0.25), camera.position.y - 0.45, camera.position.z - 0.2);
+    if (gripForHand[i] && gripForHand[i].visible) { handLocal[i].copy(gripForHand[i].position).add(view.position); handTracked[i] = true; }
+    else handLocal[i].set(headL.x + (i === 0 ? -0.25 : 0.25), headL.y - 0.45, headL.z - 0.2);
   }
 }
 
@@ -637,9 +673,9 @@ function updateLocomotion(dt) {
 
 function resolveBody() {
   loco.grounded = false;
-  _feet.set(rig.position.x + camera.position.x, rig.position.y + CONFIG.bodyRadius, rig.position.z + camera.position.z);
+  _feet.set(rig.position.x + headL.x, rig.position.y + CONFIG.bodyRadius, rig.position.z + headL.z);
   if (pushOutSphere(_feet, CONFIG.bodyRadius, _push, _bn)) { rig.position.add(_push); onBodyContact(_bn); }
-  _headP.copy(rig.position).add(camera.position);
+  _headP.copy(rig.position).add(headL);
   if (pushOutSphere(_headP, CONFIG.headRadius, _push, _bn)) { rig.position.add(_push); onBodyContact(_bn); }
 }
 function onBodyContact(nrm) {
@@ -1027,7 +1063,7 @@ function detectHits() {
 function getPose(id) {
   if (id === myId) {
     return {
-      head: new THREE.Vector3().copy(rig.position).add(camera.position),
+      head: new THREE.Vector3().copy(rig.position).add(headL),
       quat: camera.quaternion.clone(),
       hands: [handWorld[0].clone(), handWorld[1].clone()],
       color: myColor,
@@ -1175,7 +1211,7 @@ function drawHUD() {
   const l1 = roomCode ? `Sala: ${roomCode}  ·  Jugadores: ${players}` : 'Sin sala (modo solo)';
   const l2 = `Vel: ${loco.vel.length().toFixed(1)} m/s  ${loco.touching[0] || loco.touching[1] ? '· agarrado' : ''}`;
   const hands = renderer.xr.isPresenting
-    ? `Manos: Izq ${handTracked[0] ? 'OK' : '—'} · Der ${handTracked[1] ? 'OK' : '—'} · Cabeza ${camera.position.y.toFixed(2)} m`
+    ? `Manos: Izq ${handTracked[0] ? 'OK' : '—'} · Der ${handTracked[1] ? 'OK' : '—'} · Altura ${headL.y.toFixed(2)} m`
     : '';
   const l3 = elapsed < hudFlashUntil ? hudFlashText : hands;
   const key = l1 + '|' + l2 + '|' + l3;
@@ -1312,7 +1348,7 @@ function sendState(dt) {
   sendAcc += dt;
   if (sendAcc < 1 / CONFIG.netSendRate) return;
   sendAcc = 0;
-  _hw.copy(rig.position).add(camera.position);
+  _hw.copy(rig.position).add(headL);
   const q = camera.quaternion;
   netSend({
     t: 's', id: myId, c: myColor,
@@ -1341,8 +1377,10 @@ function loop() {
   elapsed += dt;
 
   // 1) Pose de cabeza/manos
+  if (!renderer.xr.isPresenting) updateDesktopPose(dt);
+  updateCalibration(dt);
+  headL.copy(camera.position).add(view.position);
   if (renderer.xr.isPresenting) updateXRHands();
-  else updateDesktopPose(dt);
 
   // 2) Locomoción
   updateLocomotion(dt);
