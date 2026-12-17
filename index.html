@@ -121,7 +121,8 @@ const CONFIG = {
   headRadius: 0.15,             // radio de colisión de la cabeza local
   groundFriction: 6,            // fricción horizontal al estar en el suelo
   gorillaMode: true,            // true = vista baja estilo gorila (el suelo queda cerca de tus manos)
-  gorillaHeadHeight: 1.1,       // m: altura de la cabeza dentro del juego en modo gorila
+  gorillaHeadHeight: 0.7,       // m: altura de la cabeza dentro del juego en modo gorila (más bajo = más cerca del suelo)
+  heightStickSpeed: 0.6,        // m/s al ajustar la altura con el joystick derecho (arriba/abajo)
   monkeUrl: './monke.glb',      // modelo del personaje (mismo origen → sin CORS)
   monkeEyeRatio: 0.84,          // a qué fracción de la altura del modelo están sus ojos
   monkeTint: 0.25,              // 0 = color del jugador puro, 1 = textura gris original
@@ -526,6 +527,7 @@ function updateDesktopPose(dt) {
 renderer.xr.addEventListener('sessionstart', () => {
   ensureAudio();
   calib.state = 'measuring'; calib.t = 0; calib.maxY = 0;
+  calib.realY = 1.65; applyHeight(); // provisional mientras mide
   if (document.pointerLockElement) document.exitPointerLock();
 });
 renderer.xr.addEventListener('sessionend', () => {
@@ -538,9 +540,16 @@ renderer.xr.addEventListener('sessionend', () => {
    Al entrar en VR medimos tu altura real durante 1.5 s y bajamos la vista
    (y los mandos) para que tu cabeza quede a CONFIG.gorillaHeadHeight.
    Pulsa el joystick (clic) en cualquier mando para recalibrar estando de pie. */
-const calib = { state: 'idle', t: 0, maxY: 0, lastBtn: 0 };
+const calib = { state: 'idle', t: 0, maxY: 0, lastBtn: 0, realY: 1.65 };
+// Altura deseada de la cabeza en el juego (se recuerda entre sesiones)
+let heightTarget = CONFIG.gorillaHeadHeight;
+try { const v = parseFloat(localStorage.getItem('slaptag-height')); if (Number.isFinite(v)) heightTarget = clamp(v, 0.3, 2); } catch (_) {}
+function applyHeight() {
+  view.position.y = CONFIG.gorillaMode ? clamp(heightTarget - calib.realY, -1.6, 0) : 0;
+}
 function applyCalibration(realHeadY) {
-  view.position.y = CONFIG.gorillaMode ? clamp(CONFIG.gorillaHeadHeight - realHeadY, -1.2, 0) : 0;
+  calib.realY = realHeadY;
+  applyHeight();
   hudFlash(CONFIG.gorillaMode ? 'Altura calibrada' : 'Altura normal');
 }
 function updateCalibration(dt) {
@@ -558,6 +567,14 @@ function updateCalibration(dt) {
       applyCalibration(camera.position.y);
       haptic(i, 0.5, 60);
     }
+  }
+  // Joystick derecho arriba/abajo = subir/bajar tu altura en el juego
+  const ax = inputSourceForHand[1]?.gamepad?.axes;
+  const y = ax ? (ax.length >= 4 ? ax[3] : ax[1]) : 0;
+  if (CONFIG.gorillaMode && Math.abs(y) > 0.5) {
+    heightTarget = clamp(heightTarget - y * CONFIG.heightStickSpeed * dt, 0.3, 2);
+    applyHeight();
+    try { localStorage.setItem('slaptag-height', heightTarget.toFixed(2)); } catch (_) {}
   }
 }
 
