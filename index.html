@@ -91,7 +91,7 @@
 <body>
 
 <div id="ui">
-  <h1>SLAP TAG <span>XR</span> <small style="font-size:11px;color:#8a93a3">v31</small></h1>
+  <h1>SLAP TAG <span>XR</span> <small style="font-size:11px;color:#8a93a3">v32</small></h1>
   <input id="roomInput" placeholder="Código de sala (ej. mono42)" maxlength="20" autocomplete="off">
   <div class="row">
     <button id="btnCreate">Crear sala</button>
@@ -147,6 +147,7 @@ const CONFIG = {
   monsterRoundSeconds: 120,     // modo monstruo: duración de la ronda
   caughtBecomeMonster: true,    // modo monstruo: los atrapados se vuelven monstruos
   monsterPushBoost: 1.15,       // el monstruo se impulsa un poco más fuerte
+  maxCrouch: 0.35,              // m: cuánto puede agacharse el modelo cuando bajas las manos bajo el suelo
   heightStickSpeed: 0.35,       // m/s: joystick DERECHO arriba/abajo = subir/bajar tu altura (se guarda)
   pushBoost: 1.0,               // fuerza extra de tus empujones en VR
   handScale: 1.4,               // tamaño de las manos con dedos
@@ -632,6 +633,8 @@ const handVel = [new THREE.Vector3(), new THREE.Vector3()];
 const handQuat = [new THREE.Quaternion(), new THREE.Quaternion()];          // orientación de cada mano (mundo)
 const handShown = [new THREE.Vector3(), new THREE.Vector3()]; // mano DIBUJADA: nunca atraviesa el suelo ni las paredes
 const _hsPush = new THREE.Vector3(), _hsN = new THREE.Vector3();
+const headShown = new THREE.Vector3(); // cabeza del MODELO (baja cuando te agachas)
+let crouch = 0; // cuánto se agacha el modelo (m, negativo)
 const fingerTarget = [0, 1, 1, 0, 1, 1];  // [índice, grip, pulgar] izq + der (escritorio: apuntando)
 const fingerCurl = fingerTarget.slice();
 const myHandMat = new THREE.MeshStandardMaterial({ color: myColor, roughness: 0.5, emissive: myColor, emissiveIntensity: 0.15 });
@@ -1540,7 +1543,7 @@ function drawHUD() {
   if (elapsed < hudNext) return;
   hudNext = elapsed + 0.15;
   const players = 1 + [...remotes.keys()].filter(k => k !== 'dummy').length;
-  const l0 = 'v31 · ';
+  const l0 = 'v32 · ';
   const l1 = l0 + (roomCode ? `Sala: ${roomCode}  ·  Jugadores: ${players}` : 'Sin sala (modo solo)');
   let l2 = `Vel: ${loco.vel.length().toFixed(1)} m/s  ${loco.touching[0] || loco.touching[1] ? '· agarrado' : ''}`;
   if (GAME.active) {
@@ -1708,7 +1711,7 @@ function sendState(dt) {
   sendAcc += dt;
   if (sendAcc < 1 / CONFIG.netSendRate) return;
   sendAcc = 0;
-  _hw.copy(rig.position).add(headL);
+  _hw.copy(headShown); // los demás te ven agachado
   const q = camera.quaternion;
   netSend({
     t: 's', id: myId, c: myColor,
@@ -1725,7 +1728,7 @@ ui.create.addEventListener('click', createRoom);
 /* ---------- Auto-actualización ----------
    GitHub Pages y el navegador del Quest guardan versiones viejas de la página.
    Al abrir (y cada minuto fuera de VR) revisamos si hay una versión más nueva y recargamos. */
-const MY_VERSION = 31;
+const MY_VERSION = 32;
 async function checkUpdate() {
   if (renderer.xr.isPresenting) return;
   try {
@@ -2254,15 +2257,17 @@ function loop() {
   }
   firstFrame = false;
   for (let j = 0; j < 6; j++) fingerCurl[j] += (fingerTarget[j] - fingerCurl[j]) * Math.min(1, dt * 20);
-  // Mano dibujada: si tu mano real está dentro del suelo/una caja, se dibuja sobre la superficie
+  // El MODELO se agacha contigo: si bajas una mano bajo el suelo, todo el mono baja
+  // (cabeza, cuerpo y brazos) para que esa mano quede apoyada en el suelo.
+  const lowest = Math.min(handWorld[0].y, handWorld[1].y) - CONFIG.handRadius;
+  const crouchTarget = clamp(Math.min(0, lowest), -CONFIG.maxCrouch, 0);
+  crouch += (crouchTarget - crouch) * Math.min(1, dt * 14);
+  headShown.copy(rig.position).add(headL); headShown.y += crouch;
   for (let i = 0; i < 2; i++) {
-    handShown[i].copy(handWorld[i]);
-    pushOutSphere(handShown[i], CONFIG.handRadius, _hsPush, _hsN);
+    handShown[i].copy(handWorld[i]); handShown[i].y += crouch;
+    pushOutSphere(handShown[i], CONFIG.handRadius, _hsPush, _hsN); // y nunca atraviesa suelo ni paredes
   }
-  if (myGorilla) {
-    _hw.copy(rig.position).add(headL);
-    poseGorilla(myGorilla, _hw, camera.quaternion, handShown, handQuat, fingerCurl);
-  }
+  if (myGorilla) poseGorilla(myGorilla, headShown, camera.quaternion, handShown, handQuat, fingerCurl);
   updateComputer(dt);
   updateInfinite();
   flickerInfinite();
