@@ -100,7 +100,7 @@
 <body>
 
 <div id="ui">
-  <h1>SLAP TAG <span>XR</span> <small style="font-size:11px;color:#8a93a3">v53</small></h1>
+  <h1>SLAP TAG <span>XR</span> <small style="font-size:11px;color:#8a93a3">v54</small></h1>
   <input id="nameInput" placeholder="Tu nombre" maxlength="16" autocomplete="off" style="text-transform:none">
   <input id="roomInput" placeholder="Código de sala (ej. mono42)" maxlength="20" autocomplete="off">
   <div class="row">
@@ -198,6 +198,7 @@ const CONFIG = {
   videoFps: 24,
   videoMaxSeconds: 180,         // se detiene sola a los 3 minutos
   skyTextMax: 40,               // letras máximas del texto en el cielo
+  swingPump: 3.0,               // cuánto te impulsa mover el brazo mientras cuelgas de una cuerda
   longArmsFactor: 1.45,         // mod menu "Brazos largos": cuánto más lejos llegan tus manos
   upperArmLength: 0.19,         // m: hombro → codo (con el brazo completo abajo queda RECTO hasta el suelo)
   forearmLength: 0.20,          // m: codo → mano
@@ -399,6 +400,51 @@ for (const b of BOXES) {
   colliders.push(new THREE.Box3().setFromObject(m));
 }
 
+/* ---------- Portales (llevan a otro mapa al cruzarlos) ---------- */
+const PORTALS = []; // { map, pos, rotY, target, ring, glow }
+function makePortal(ctx, x, y, z, rotY, label, color, target) {
+  const g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = rotY;
+  const stone = new THREE.MeshStandardMaterial({ color: 0x6d6a75, roughness: 0.9, flatShading: true });
+  for (const sx of [-1, 1]) { const p = new THREE.Mesh(new THREE.BoxGeometry(0.3, 2.3, 0.35), stone); p.position.set(sx * 1.05, 1.15, 0); g.add(p); }
+  const top = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.3, 0.4), stone); top.position.y = 2.4; g.add(top);
+  const glow = new THREE.Mesh(new THREE.PlaneGeometry(1.8, 2.2), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false }));
+  glow.position.y = 1.1; g.add(glow);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.75, 0.05, 8, 40), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.8 }));
+  ring.position.set(0, 1.1, 0.01); g.add(ring);
+  const cv = document.createElement('canvas'); cv.width = 512; cv.height = 128;
+  const c = cv.getContext('2d'); c.fillStyle = 'rgba(10,10,20,0.75)'; c.fillRect(0, 0, 512, 128);
+  c.font = 'bold 64px system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = '#fff'; c.fillText(label, 256, 66);
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(1.8, 0.45), new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide }));
+  sign.position.y = 2.85; g.add(sign);
+  ctx.add(g);
+  PORTALS.push({ map: ctx.map, group: g, target, ring, glow, cool: 0 });
+  return g;
+}
+const _pl = new THREE.Vector3();
+let portalCool = 0;
+function updatePortals() {
+  for (const P of PORTALS) {
+    if (P.map !== currentMap) continue;
+    P.ring.rotation.z += 0.03; P.ring.scale.setScalar(1 + Math.sin(elapsed * 3) * 0.06);
+    P.glow.material.opacity = 0.45 + Math.sin(elapsed * 2) * 0.12;
+    if (elapsed < portalCool) continue;
+    P.group.worldToLocal(_pl.copy(rig.position).add(headL));
+    if (Math.abs(_pl.z) < 0.35 && Math.abs(_pl.x) < 0.95 && _pl.y > -0.2 && _pl.y < 2.3) {
+      portalCool = elapsed + 2;
+      goToMap(P.target); playPortalSound(); haptic(0, 0.6, 120); haptic(1, 0.6, 120);
+      return;
+    }
+  }
+}
+function playPortalSound() {
+  if (!CONFIG.sound || !actx) return;
+  const t = actx.currentTime, o = actx.createOscillator(), g = actx.createGain();
+  o.type = 'sine'; o.frequency.setValueAtTime(300, t); o.frequency.exponentialRampToValueAtTime(1200, t + 0.5);
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.25, t + 0.05); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.6);
+  o.connect(g).connect(actx.destination); o.start(t); o.stop(t + 0.65);
+}
+
 /* ---------- Árboles con plataformas + casita del árbol (parque) ----------
    Todo tiene colisión: puedes trepar troncos y pararte en las plataformas. */
 {
@@ -464,8 +510,43 @@ for (const b of BOXES) {
   const roof = new THREE.Mesh(new THREE.ConeGeometry(S * 0.82, 1.2, 4), ROOF);
   roof.rotation.y = Math.PI / 4; roof.position.set(hx, H + WH + 0.72, hz); scene.add(roof); parkObjects.push(roof);
   box(S, 0.15, 1.3, hx, H - 0.075, hz + hs + 0.65, PLANK);                       // balcón
-  for (const sx of [-1, 1]) box(0.08, 0.45, 1.3, hx + sx * (hs - 0.04), H + 0.225, hz + hs + 0.65, WOOD); // barandal
-  box(S, 0.45, 0.08, hx, H + 0.225, hz + hs + 1.26, WOOD);
+  box(S, 0.45, 0.08, hx, H + 0.225, hz + hs + 1.26, WOOD);                       // barandal de enfrente (a los lados salen los puentes)
+  // --- puentes colgantes a otros mapas (al final hay un portal) ---
+  const bz = hz + hs + 0.65; // a la altura del balcón
+  const bridge = (dir, len, label, color, target) => {
+    const x0 = hx + dir * hs, x1 = x0 + dir * len, sag = 0.3, W = 1.2, N = Math.round(len / 0.34);
+    for (let k = 0; k <= N; k++) { // tablas
+      const t = k / N, x = x0 + (x1 - x0) * t, y = H - 0.04 - sag * Math.sin(Math.PI * t);
+      const m = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.06, W), k % 2 ? PLANK : WOOD); m.position.set(x, y, bz); m.rotation.z = (Math.random() - 0.5) * 0.05;
+      scene.add(m); parkObjects.push(m);
+    }
+    const SEG = 8; // colisión en tramos que siguen la curva
+    for (let k = 0; k < SEG; k++) {
+      const ta = k / SEG, tb = (k + 1) / SEG, xa = x0 + (x1 - x0) * ta, xb = x0 + (x1 - x0) * tb;
+      const ya = H - sag * Math.sin(Math.PI * ta), yb = H - sag * Math.sin(Math.PI * tb), top = Math.max(ya, yb) - 0.02;
+      colliders.push(new THREE.Box3(new THREE.Vector3(Math.min(xa, xb), top - 0.3, bz - W / 2), new THREE.Vector3(Math.max(xa, xb), top, bz + W / 2)));
+      for (const sz of [-1, 1]) colliders.push(new THREE.Box3(new THREE.Vector3(Math.min(xa, xb), top, bz + sz * W / 2 - 0.15), new THREE.Vector3(Math.max(xa, xb), top + 0.5, bz + sz * W / 2 + 0.15)));
+    }
+    const ropeM = new THREE.MeshStandardMaterial({ color: 0xd9c08a, roughness: 1 });
+    for (const sz of [-1, 1]) for (let k = 0; k < 12; k++) { // cuerdas de los lados
+      const ta = k / 12, tb = (k + 1) / 12;
+      const a = new THREE.Vector3(x0 + (x1 - x0) * ta, H + 0.5 - sag * 0.8 * Math.sin(Math.PI * ta), bz + sz * W / 2);
+      const b = new THREE.Vector3(x0 + (x1 - x0) * tb, H + 0.5 - sag * 0.8 * Math.sin(Math.PI * tb), bz + sz * W / 2);
+      const c = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, a.distanceTo(b), 5), ropeM);
+      c.position.copy(a).add(b).multiplyScalar(0.5); c.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
+      scene.add(c); parkObjects.push(c);
+    }
+    for (const xx of [x0, x1]) for (const sz of [-1, 1]) box(0.1, 0.7, 0.1, xx, H + 0.25, bz + sz * W / 2, BARK, false, false); // postes
+    // plataforma del final con portal
+    const px = x1 + dir * 1.6;
+    box(3.2, 0.2, 3.2, px, H - 0.1, bz, PLANK);
+    for (const [dx, dz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+      const p = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, H, 7), BARK); p.position.set(px + dx * 1.4, H / 2, bz + dz * 1.4); scene.add(p); parkObjects.push(p);
+    }
+    makePortal({ add: (m) => { scene.add(m); parkObjects.push(m); }, map: 'park' }, px + dir * 1.2, H, bz, dir > 0 ? -Math.PI / 2 : Math.PI / 2, label, color, target);
+  };
+  bridge(-1, 7.5, '🏙️ CIUDAD', 0x4fc3f7, 'city');
+  bridge(1, 7.5, '🏜️ DESIERTO', 0xffb74d, 'desert');
   // escalones alrededor del tronco para subir
   for (let i = 0; i < 6; i++) {
     const a = Math.PI * 0.5 + i * 1.05, y = 0.35 + i * 0.4;
@@ -479,7 +560,7 @@ for (const b of BOXES) {
 
   // --- muchos árboles con plataformas ---
   let seed = 7; const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; }; // igual para todos
-  const keepOut = [[hx - 3.5, hz - 3, hx + 3.5, hz + 5.5], [-7, -9.5, 7, 0], [-7, -0.5, -3, 3.5]];
+  const keepOut = [[hx - 3.5, hz - 3, hx + 3.5, hz + 5.5], [-7, -9.5, 7, 0], [-7, -0.5, -3, 3.5], [hx - 15, bz - 3, hx - 1.8, bz + 3], [hx + 1.8, bz - 3, hx + 15, bz + 3]];
   const placed = [];
   for (let tries = 0; placed.length < 18 && tries < 400; tries++) {
     const a = rnd() * Math.PI * 2, r = 7 + rnd() * 20;
@@ -1297,6 +1378,7 @@ class RemotePlayer {
     if (typeof m.sk === 'string' && m.sk !== this.g.skin && SKINS.some(s => s.id === m.sk)) this.setSkin(m.sk);
     if (Number.isFinite(m.sz)) this.g.size = clamp(m.sz, 0.4, 3.2);
     if (typeof m.n === 'string') this.name = m.n.replace(/[<>]/g, '').slice(0, 16);
+    if (typeof m.mp === 'string') this.map = m.mp.slice(0, 20);
     this.tool = ['ban', 'kick', 'mod'].includes(m.tl) ? m.tl : '';
     if (m.pk && typeof m.pk.x === 'string' && typeof m.pk.y === 'string' && !this.fp && !this.fpPending) {
       this.fpPending = true;
@@ -1344,6 +1426,9 @@ class RemotePlayer {
       this.brokenUntil = 0;
       this.group.visible = this.hasState;
     }
+    // solo ves a los que están en tu mismo mapa
+    if (this.map && this.map !== currentMap) this.group.visible = false;
+    else if (this.hasState && !this.brokenUntil) this.group.visible = true;
   }
   dispose() {
     scene.remove(this.group);
@@ -1625,7 +1710,7 @@ function closestOnSegment(p, a, b, out) {
 }
 function detectHits() {
   for (const rp of remotes.values()) {
-    if (!rp.hasState || rp.brokenUntil > elapsed) continue;
+    if (!rp.hasState || rp.brokenUntil > elapsed || (rp.map && rp.map !== currentMap)) continue;
     const head = rp.cur.head;
     _segA.set(head.x, head.y - 0.3, head.z);
     _segB.set(head.x, Math.max(0.2, head.y - 0.9), head.z);
@@ -1811,7 +1896,7 @@ function drawHUD() {
   if (elapsed < hudNext) return;
   hudNext = elapsed + 0.15;
   const players = 1 + [...remotes.keys()].filter(k => k !== 'dummy').length;
-  const l0 = `v53 · ${roleIcon(myRole())}${ID.name} · 🪙${coinText()} · `;
+  const l0 = `v54 · ${roleIcon(myRole())}${ID.name} · 🪙${coinText()} · `;
   const l1 = l0 + (roomCode ? `Sala: ${roomCode}  ·  Jugadores: ${players}` : 'Sin sala (modo solo)');
   let l2 = `Vel: ${loco.vel.length().toFixed(1)} m/s  ${loco.touching[0] || loco.touching[1] ? '· agarrado' : ''}`;
   if (GAME.active) {
@@ -1999,7 +2084,7 @@ function sendState(dt) {
     hq: [...handQuat[0].toArray(), ...handQuat[1].toArray()].map(v => Math.round(v * 1000) / 1000),
     f: fingerCurl.map(v => Math.round(clamp(v, 0, 1) * 9)),
     sk: ECO.skin, sz: Math.round((myGorilla?.size || 1) * 100) / 100, // skin y tamaño
-    n: ID.name, tl: MOD.tool,
+    n: ID.name, tl: MOD.tool, mp: currentMap,
     ...(ID.ready && elapsed > (sendState.idNext || 0) ? (sendState.idNext = elapsed + 2, { pk: ID.pub, mc: MOD.certs[ID.fp] || '', ...(OWNER.proof && OWNER.proof.id === myId ? { ow: { ts: OWNER.proof.ts, sig: OWNER.proof.sig, j: elapsed - OWNER.joinedAt < 10 ? 1 : 0 } } : {}) }) : {}),
   });
 }
@@ -2009,7 +2094,7 @@ ui.create.addEventListener('click', createRoom);
 /* ---------- Auto-actualización ----------
    GitHub Pages y el navegador del Quest guardan versiones viejas de la página.
    Al abrir (y cada minuto fuera de VR) revisamos si hay una versión más nueva y recargamos. */
-const MY_VERSION = 53;
+const MY_VERSION = 54;
 async function checkUpdate() {
   if (renderer.xr.isPresenting) return;
   try {
@@ -3192,6 +3277,8 @@ document.getElementById('btnPass').addEventListener('click', () => { ensureAudio
 // ---------- Moneda escondida en cada mapa ----------
 const TOKEN_SPOTS = {
   park: [5.5, 5.25, -6.5],     // arriba de la torre más alta
+  city: [19, 12.7, -4],        // en la azotea del edificio más alto
+  desert: [0, 4.6, -48.5],     // arriba de la meseta al final de un camino de cuerdas
   lobby: [3.1, 0.15, 3.1],     // en una esquina, detrás de donde apareces
   backrooms: [15, 0.25, -17], level1: [-15, 0.25, 13], level2: [11, 0.25, 23], pool: [-13, 0.25, -13],
 };
@@ -3220,7 +3307,7 @@ function updateToken() {
    así todos los jugadores ven el mismo laberinto.
    ========================================================================== */
 let currentMap = 'park';
-const MAP_NAMES = { park: 'Parque', lobby: 'Lobby de modos', backrooms: 'Backrooms · Nivel 0', level1: 'Nivel 1 · Estacionamiento', level2: 'Nivel 2 · Tuberías', pool: 'Nivel 37 · Poolrooms' };
+const MAP_NAMES = { city: 'Ciudad', desert: 'Desierto', park: 'Parque', lobby: 'Lobby de modos', backrooms: 'Backrooms · Nivel 0', level1: 'Nivel 1 · Estacionamiento', level2: 'Nivel 2 · Tuberías', pool: 'Nivel 37 · Poolrooms' };
 const INF_MAPS = ['backrooms', 'level1', 'level2', 'pool'];
 function canvasTex(w, h, draw, rx = 1, ry = 1) {
   const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
@@ -3379,17 +3466,344 @@ LOBBY.group.visible = false; scene.add(LOBBY.group);
     });
 }
 
+/* ============================================================================
+   CIUDAD (con tienda de cosméticos grande) y DESIERTO (con cuerdas para columpiarte)
+   ========================================================================== */
+function mapBuilder(group, cols) {
+  const EDGE = new THREE.LineBasicMaterial({ color: 0x2b2b2b, transparent: true, opacity: 0.5 });
+  const MIN_T = 0.3;
+  const solid = (b) => {
+    if (b.max.y - b.min.y < MIN_T) b.min.y = b.max.y - MIN_T;
+    for (const k of ['x', 'z']) if (b.max[k] - b.min[k] < MIN_T) { const c = (b.max[k] + b.min[k]) / 2; b.min[k] = c - MIN_T / 2; b.max[k] = c + MIN_T / 2; }
+    cols.push(b);
+  };
+  const add = (m, isSolid = false) => { group.add(m); if (isSolid) { m.updateMatrixWorld(true); solid(new THREE.Box3().setFromObject(m)); } return m; };
+  const box = (w, h, d, x, y, z, mat, isSolid = true, edges = false) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, y, z);
+    if (edges) m.add(new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry), EDGE));
+    return add(m, isSolid);
+  };
+  return { add, box, solid };
+}
+function signTex(text, w = 1024, h = 192, bg = 'rgba(0,0,0,0)', fg = '#fff', glow = '#ff4fd8') {
+  const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+  const c = cv.getContext('2d'); c.fillStyle = bg; c.fillRect(0, 0, w, h);
+  let size = h * 0.7; c.font = `900 ${size}px system-ui, sans-serif`;
+  while (c.measureText(text).width > w * 0.94 && size > 20) { size -= 6; c.font = `900 ${size}px system-ui, sans-serif`; }
+  c.textAlign = 'center'; c.textBaseline = 'middle'; c.shadowColor = glow; c.shadowBlur = h * 0.15; c.fillStyle = fg; c.fillText(text, w / 2, h / 2);
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+
+// ---------------- CIUDAD ----------------
+const CITY = { group: new THREE.Group(), colliders: [], spawn: [0, 0, 13], displays: [], posterDone: false };
+CITY.group.visible = false; scene.add(CITY.group);
+{
+  const B = mapBuilder(CITY.group, CITY.colliders);
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(90, 90).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ roughness: 1,
+    map: canvasTex(512, 512, (c, w, h) => {
+      c.fillStyle = '#4a4d52'; c.fillRect(0, 0, w, h);
+      for (let i = 0; i < 3000; i++) { c.fillStyle = `rgba(255,255,255,${Math.random() * 0.05})`; c.fillRect(Math.random() * w, Math.random() * h, 2, 2); }
+      c.fillStyle = '#f2c94c'; for (let y = 0; y < h; y += 64) c.fillRect(w / 2 - 4, y, 8, 34);
+    }, 6, 6) }));
+  B.add(ground);
+  const walk = new THREE.MeshStandardMaterial({ color: 0xb9b4aa, roughness: 0.95 });
+  // banquetas
+  B.box(40, 0.15, 3, 0, 0.075, 1, walk); B.box(3, 0.15, 30, -12, 0.075, -10, walk); B.box(3, 0.15, 30, 12, 0.075, -10, walk);
+  // edificios chiquitos (se pueden escalar)
+  const winTex = (base) => canvasTex(256, 512, (c, w, h) => {
+    c.fillStyle = base; c.fillRect(0, 0, w, h);
+    for (let y = 20; y < h - 20; y += 60) for (let x = 20; x < w - 20; x += 60) { c.fillStyle = Math.random() < 0.3 ? '#ffe9a8' : '#2a3a4f'; c.fillRect(x, y, 34, 40); }
+  });
+  const BLD = [[-19, -16, 7, 9, 7, '#c0675a'], [-19, -4, 6, 6, 6, '#6a8fbf'], [-19, 8, 7, 11, 6, '#d4a35c'], [19, -16, 7, 7, 7, '#7bb07a'],
+               [19, -4, 6, 12, 6, '#a07ac0'], [19, 8, 7, 8, 6, '#c9c0b0'], [-7, 20, 8, 6, 6, '#e08a6b'], [8, 20, 8, 9, 6, '#5fa8a0']];
+  for (const [x, z, w, h, d, col] of BLD) {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshStandardMaterial({ map: winTex(col), roughness: 0.8 }));
+    m.position.set(x, h / 2, z); B.add(m, true);
+    B.box(w + 0.3, 0.3, d + 0.3, x, h + 0.15, z, new THREE.MeshStandardMaterial({ color: 0x444444 })); // azotea
+  }
+  // postes de luz
+  const poleM = new THREE.MeshStandardMaterial({ color: 0x30343a, metalness: 0.5, roughness: 0.4 });
+  for (const [x, z] of [[-10, 2.5], [10, 2.5], [-10.5, -18], [10.5, -18], [-4, 9], [4, 9]]) {
+    B.box(0.15, 4, 0.15, x, 2, z, poleM);
+    const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.2, 10, 8), new THREE.MeshBasicMaterial({ color: 0xfff1c4 })); lamp.position.set(x, 4.1, z); B.add(lamp);
+  }
+  // un par de coches
+  for (const [x, z, col] of [[-4, 5.5, 0xe53935], [5, 6.5, 0x1e88e5]]) {
+    B.box(2.2, 0.7, 1.1, x, 0.45, z, new THREE.MeshStandardMaterial({ color: col, metalness: 0.3, roughness: 0.4 }), true);
+    B.box(1.2, 0.5, 1.0, x - 0.2, 1.05, z, new THREE.MeshStandardMaterial({ color: 0x9fd3ff, transparent: true, opacity: 0.7 }), true);
+  }
+
+  // ---- TIENDA DE COSMÉTICOS (grande) ----
+  const SX = 8, Z0 = -16, Z1 = -2, WH = 5, T = 0.3;
+  const wallM = new THREE.MeshStandardMaterial({ color: 0xf6d1e8, roughness: 0.8 });
+  const trimM = new THREE.MeshStandardMaterial({ color: 0xc2185b, roughness: 0.5 });
+  const floorM = new THREE.MeshStandardMaterial({ roughness: 0.6, map: canvasTex(256, 256, (c, w, h) => {
+    for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) { c.fillStyle = (x + y) % 2 ? '#fde4f2' : '#ffffff'; c.fillRect(x * 32, y * 32, 32, 32); }
+  }, 8, 7) });
+  const shopFloor = new THREE.Mesh(new THREE.PlaneGeometry(SX * 2, Z1 - Z0).rotateX(-Math.PI / 2), floorM); shopFloor.position.set(0, 0.01, (Z0 + Z1) / 2); B.add(shopFloor);
+  B.box(SX * 2, WH, T, 0, WH / 2, Z0, wallM);                        // fondo
+  for (const sx of [-1, 1]) B.box(T, WH, Z1 - Z0, sx * SX, WH / 2, (Z0 + Z1) / 2, wallM); // lados
+  for (const sx of [-1, 1]) B.box(SX - 3, WH, T, sx * (3 + (SX - 3) / 2), WH / 2, Z1, wallM); // frente (puerta de 6 m)
+  B.box(6, WH - 3.2, T, 0, 3.2 + (WH - 3.2) / 2, Z1, wallM);
+  B.box(SX * 2 + 0.6, 0.35, Z1 - Z0 + 0.6, 0, WH + 0.17, (Z0 + Z1) / 2, trimM); // techo
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(9, 1.6), new THREE.MeshBasicMaterial({ map: signTex('✨ COSMÉTICOS ✨'), transparent: true }));
+  sign.position.set(0, WH - 0.2, Z1 + 0.2); B.add(sign);
+  for (const [x, z] of [[-4, -6], [4, -6], [-4, -12], [4, -12], [0, -9]]) { const l = new THREE.PointLight(0xffe4f4, 1.4, 9); l.position.set(x, WH - 0.6, z); B.add(l); }
+  // vitrinas con cada skin: foto, nombre/precio y botón para comprar o ponértela
+  const pedM = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3 });
+  SKINS.forEach((sk, i) => {
+    const sx = i < 6 ? -1 : 1, k = i % 6, x = sx * (SX - 0.7), z = Z0 + 1.6 + k * 2.0;
+    B.box(0.9, 0.5, 1.4, x, 0.25, z, pedM, true);
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.25, 1.25), trimM); frame.position.set(sx * (SX - 0.2), 1.25, z); B.add(frame);
+    const poster = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 1.1), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+    poster.position.set(sx * (SX - 0.25), 1.25, z); poster.rotation.y = -sx * Math.PI / 2; B.add(poster);
+    const lcv = document.createElement('canvas'); lcv.width = 512; lcv.height = 160;
+    const ltex = new THREE.CanvasTexture(lcv); ltex.colorSpace = THREE.SRGBColorSpace;
+    const label = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.375), new THREE.MeshBasicMaterial({ map: ltex, transparent: true }));
+    label.position.set(sx * (SX - 0.25), 2.15, z); label.rotation.y = -sx * Math.PI / 2; B.add(label);
+    const btn = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 0.08, 20), new THREE.MeshStandardMaterial({ color: 0x43a047, emissive: 0x1b5e20, emissiveIntensity: 0.6 }));
+    btn.position.set(x - sx * 0.25, 0.54, z); B.add(btn);
+    CITY.displays.push({ sk, poster, label, lcv, ltex, btn, key: '', cool: 0 });
+  });
+  // mostrador del pase y tus monedas
+  B.box(2.6, 0.7, 1.0, 0, 0.35, -9, trimM, true);
+  const passBtn = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.2, 0.08, 20), new THREE.MeshStandardMaterial({ color: 0xffc107, emissive: 0x8a5a00, emissiveIntensity: 0.7 }));
+  passBtn.position.set(0, 0.74, -8.75); B.add(passBtn);
+  CITY.passBtn = { btn: passBtn, cool: 0 };
+  CITY.coinCv = document.createElement('canvas'); CITY.coinCv.width = 1024; CITY.coinCv.height = 256;
+  CITY.coinTex = new THREE.CanvasTexture(CITY.coinCv); CITY.coinTex.colorSpace = THREE.SRGBColorSpace;
+  const coinSign = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 0.8), new THREE.MeshBasicMaterial({ map: CITY.coinTex, transparent: true }));
+  coinSign.position.set(0, 1.6, -9.6); B.add(coinSign);
+  // podio central: tu propia skin girando (espejo)
+  B.box(1.2, 0.4, 1.2, 0, 0.2, -13.5, pedM, true);
+  makePortal({ add: (m) => B.add(m), map: 'city' }, 0, 0, 16, 0, '🌳 PARQUE', 0x81c784, 'park');
+}
+function renderSkinPosters() { // una "foto" de cada skin (se dibuja una vez, en la GPU)
+  if (CITY.posterDone) return;
+  CITY.posterDone = true;
+  const tmp = new THREE.Scene(); tmp.background = new THREE.Color(0xffe3f3);
+  tmp.add(new THREE.HemisphereLight(0xffffff, 0x886677, 1.6)); const dl = new THREE.DirectionalLight(0xffffff, 1.4); dl.position.set(1, 2, 2); tmp.add(dl);
+  const cam = new THREE.PerspectiveCamera(30, 1, 0.05, 10); cam.position.set(0, 0.05, 1.45); cam.lookAt(0, -0.02, 0);
+  const prev = renderer.getRenderTarget(), xrOn = renderer.xr.enabled;
+  renderer.xr.enabled = false;
+  for (const d of CITY.displays) {
+    const g = buildGorilla(myColor, d.sk.id);
+    tmp.add(g.root, ...g.arms, ...g.hands);
+    const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI + 0.35);
+    poseGorilla(g, new THREE.Vector3(0, 0.2, 0), q, [new THREE.Vector3(-0.26, -0.28, 0.12), new THREE.Vector3(0.26, -0.28, 0.12)], null, [0.3, 0.3, 0.3, 0.3, 0.3, 0.3]);
+    const rt = new THREE.WebGLRenderTarget(256, 256); rt.texture.colorSpace = THREE.SRGBColorSpace;
+    renderer.setRenderTarget(rt); renderer.render(tmp, cam);
+    d.poster.material.map = rt.texture; d.poster.material.needsUpdate = true;
+    tmp.remove(g.root, ...g.arms, ...g.hands); g.mats.forEach(m => m.dispose());
+  }
+  renderer.setRenderTarget(prev); renderer.xr.enabled = xrOn;
+}
+let cityMirror = null, cityMirrorSkin = '';
+function updateCity() {
+  if (currentMap !== 'city') return;
+  renderSkinPosters();
+  for (const d of CITY.displays) {
+    const owned = owns(d.sk.id), on = ECO.skin === d.sk.id;
+    const key = `${owned}|${on}|${ECO.pass}|${infiniteCoins()}`;
+    if (key !== d.key) {
+      d.key = key;
+      const c = d.lcv.getContext('2d'); c.clearRect(0, 0, 512, 160);
+      c.fillStyle = 'rgba(30,10,30,0.85)'; c.beginPath(); c.roundRect ? c.roundRect(4, 4, 504, 152, 24) : c.rect(4, 4, 504, 152); c.fill();
+      c.textAlign = 'center'; c.fillStyle = '#fff'; c.font = 'bold 56px system-ui, sans-serif'; c.fillText(d.sk.name, 256, 64);
+      c.font = 'bold 40px system-ui, sans-serif';
+      c.fillStyle = on ? '#81c784' : owned ? '#90caf9' : d.sk.pass ? '#ffd54a' : '#ffe082';
+      c.fillText(on ? '✓ PUESTA' : owned ? 'TUYA · toca el botón' : d.sk.pass ? '⭐ con el pase' : `🪙 ${d.sk.price}`, 256, 126);
+      d.ltex.needsUpdate = true;
+      d.btn.material.color.setHex(on ? 0x2e7d32 : owned ? 0x1e88e5 : 0xffb300);
+    }
+    if (elapsed > d.cool && (handWorld[0].distanceTo(d.btn.position) < 0.2 || handWorld[1].distanceTo(d.btn.position) < 0.2)) {
+      d.cool = elapsed + 1; pcClick(); haptic(1, 0.5, 40); buySkin(d.sk.id); renderShop(); PC.dirty = true;
+    }
+    d.btn.position.y = 0.54 - (elapsed < d.cool - 0.8 ? 0.03 : 0);
+  }
+  const pb = CITY.passBtn;
+  if (elapsed > pb.cool && (handWorld[0].distanceTo(pb.btn.position) < 0.22 || handWorld[1].distanceTo(pb.btn.position) < 0.22)) { pb.cool = elapsed + 1; pcClick(); buyPass(); }
+  const coinKey = coinText() + ECO.pass;
+  if (CITY.coinKey !== coinKey) {
+    CITY.coinKey = coinKey;
+    const c = CITY.coinCv.getContext('2d'); c.clearRect(0, 0, 1024, 256);
+    c.fillStyle = 'rgba(30,10,30,0.8)'; c.fillRect(0, 0, 1024, 256);
+    c.textAlign = 'center'; c.fillStyle = '#ffe082'; c.font = 'bold 90px system-ui, sans-serif'; c.fillText(`🪙 ${coinText()}`, 512, 110);
+    c.fillStyle = '#fff'; c.font = 'bold 54px system-ui, sans-serif'; c.fillText(ECO.pass ? '⭐ Ya tienes el pase' : `⭐ Pase: ${CONFIG.passPrice} (botón dorado)`, 512, 200);
+    CITY.coinTex.needsUpdate = true;
+  }
+  // tu skin en el podio, girando
+  if (cityMirrorSkin !== ECO.skin) {
+    if (cityMirror) { CITY.group.remove(cityMirror.root, ...cityMirror.arms, ...cityMirror.hands); cityMirror.mats.forEach(m => m.dispose()); }
+    cityMirror = buildGorilla(myColor, ECO.skin); cityMirrorSkin = ECO.skin; cityMirror.size = 1.6;
+    CITY.group.add(cityMirror.root, ...cityMirror.arms, ...cityMirror.hands);
+  }
+  const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), elapsed * 0.8);
+  const h = new THREE.Vector3(0, 0.4 + 0.45 * 1.6, -13.5);
+  const r = new THREE.Vector3(0.35, 0, 0.1).applyQuaternion(q), l = new THREE.Vector3(-0.35, 0, 0.1).applyQuaternion(q);
+  poseGorilla(cityMirror, h, q, [h.clone().add(l).setY(0.45), h.clone().add(r).setY(0.45)], null, [0.3, 0.3, 0.3, 0.3, 0.3, 0.3]);
+}
+
+// ---------------- DESIERTO ----------------
+const DESERT = { group: new THREE.Group(), colliders: [], spawn: [0, 0, 2] };
+DESERT.group.visible = false; scene.add(DESERT.group);
+const ROPES = []; // cuerdas para columpiarte: { map, A (arriba), L, mesh, knot, phase }
+{
+  const B = mapBuilder(DESERT.group, DESERT.colliders);
+  const sand = new THREE.Mesh(new THREE.PlaneGeometry(240, 240).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ roughness: 1,
+    map: canvasTex(512, 512, (c, w, h) => {
+      c.fillStyle = '#e2c189'; c.fillRect(0, 0, w, h);
+      for (let i = 0; i < 6000; i++) { const v = Math.random(); c.fillStyle = `rgba(${v < 0.5 ? '120,80,30' : '255,240,200'},${Math.random() * 0.12})`; c.fillRect(Math.random() * w, Math.random() * h, 2, 2); }
+      c.strokeStyle = 'rgba(150,110,60,0.18)'; c.lineWidth = 3;
+      for (let y = 0; y < h; y += 24) { c.beginPath(); for (let x = 0; x <= w; x += 16) c.lineTo(x, y + Math.sin(x * 0.05 + y) * 6); c.stroke(); }
+    }, 24, 24) }));
+  B.add(sand);
+  // dunas lejanas (solo de vista)
+  const duneM = new THREE.MeshStandardMaterial({ color: 0xd9b57a, roughness: 1, flatShading: true });
+  let seed = 11; const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  for (let i = 0; i < 26; i++) {
+    const a = rnd() * Math.PI * 2, r = 55 + rnd() * 45;
+    const d = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2), duneM);
+    d.scale.set(10 + rnd() * 14, 3 + rnd() * 5, 8 + rnd() * 10); d.position.set(Math.cos(a) * r, -0.2, Math.sin(a) * r); d.rotation.y = rnd() * 3; B.add(d);
+  }
+  const rockM = new THREE.MeshStandardMaterial({ color: 0xb5714a, roughness: 1, flatShading: true });
+  const cactM = new THREE.MeshStandardMaterial({ color: 0x4f8a3c, roughness: 0.9, flatShading: true });
+  const woodM = new THREE.MeshStandardMaterial({ color: 0x7a5230, roughness: 0.9 });
+  const ropeM = new THREE.MeshStandardMaterial({ color: 0xcfae6e, roughness: 1 });
+  const addRope = (x, y, z, L) => {
+    const mesh = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 1, 6).translate(0, -0.5, 0), ropeM);
+    mesh.position.set(x, y, z); mesh.scale.y = L; B.add(mesh);
+    const knot = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 6), ropeM); B.add(knot);
+    ROPES.push({ map: 'desert', A: new THREE.Vector3(x, y, z), L, mesh, knot, phase: rnd() * 6 });
+  };
+  // estructuras de madera con cuerdas: 3 caminos para columpiarte de cuerda en cuerda
+  const arch = (x, z, rot, H) => {
+    const ax = Math.cos(rot), az = -Math.sin(rot); // eje de la viga
+    for (const s of [-1, 1]) B.box(0.35, H, 0.35, x + ax * s * 2.6, H / 2, z + az * s * 2.6, woodM);
+    const beam = B.box(5.6, 0.35, 0.35, x, H, z, woodM, false); beam.rotation.y = rot;
+    DESERT.colliders.push(new THREE.Box3().setFromCenterAndSize(new THREE.Vector3(x, H, z), new THREE.Vector3(Math.abs(ax) * 5.6 + 0.35, 0.35, Math.abs(az) * 5.6 + 0.35)));
+    addRope(x - ax * 1.0, H - 0.18, z - az * 1.0, H - 0.9);
+    addRope(x + ax * 1.0, H - 0.18, z + az * 1.0, H - 0.9);
+  };
+  const courses = [[0, -1], [0.85, -0.5], [-0.85, -0.5]];
+  for (const [dx, dz] of courses) {
+    const len = Math.hypot(dx, dz), ux = dx / len, uz = dz / len, rot = Math.atan2(ux, uz); // viga atravesada al camino
+    for (let k = 0; k < 7; k++) arch(ux * (7 + k * 5.5), uz * (7 + k * 5.5), rot, 7 + (k % 3) * 0.8);
+    // meseta al final
+    const ex = ux * (7 + 7 * 5.5 + 3), ez = uz * (7 + 7 * 5.5 + 3);
+    B.box(5, 4, 5, ex, 2, ez, rockM, true, true);
+  }
+  // rocas y cactus
+  for (let i = 0; i < 40; i++) {
+    const a = rnd() * Math.PI * 2, r = 6 + rnd() * 45, x = Math.cos(a) * r, z = Math.sin(a) * r;
+    if (courses.some(([dx, dz]) => { const l = Math.hypot(dx, dz); const t = (x * dx + z * dz) / l; return t > 3 && Math.abs(x * dz / l - z * dx / l) < 4.5; })) continue;
+    if (i % 3 === 0) { // cactus
+      const h = 1.2 + rnd() * 1.6;
+      B.box(0.3, h, 0.3, x, h / 2, z, cactM);
+      for (const s of [-1, 1]) if (rnd() < 0.7) { B.box(0.4, 0.22, 0.22, x + s * 0.3, h * 0.55, z, cactM, false); B.box(0.22, 0.6, 0.22, x + s * 0.45, h * 0.55 + 0.3, z, cactM); }
+    } else {
+      const sz = 0.6 + rnd() * 1.8;
+      const m = new THREE.Mesh(new THREE.DodecahedronGeometry(sz, 0), rockM); m.position.set(x, sz * 0.5, z); m.rotation.set(rnd(), rnd() * 3, rnd()); B.add(m);
+      DESERT.colliders.push(new THREE.Box3().setFromCenterAndSize(new THREE.Vector3(x, sz * 0.5, z), new THREE.Vector3(sz * 1.3, sz * 1.5, sz * 1.3)));
+    }
+  }
+  makePortal({ add: (m) => B.add(m), map: 'desert' }, 0, 0, 5.5, 0, '🌳 PARQUE', 0x81c784, 'park');
+}
+
+// ---------------- columpiarte en cuerdas (grip cerca de una cuerda) ----------------
+const SWING = { on: false, i: 1, rope: null, p: new THREE.Vector3(), v: new THREE.Vector3(), L: 1, prevHL: new THREE.Vector3(), gripWas: [false, false], desk: false };
+const _rv = new THREE.Vector3(), _rd = new THREE.Vector3(), _down = new THREE.Vector3(0, -1, 0);
+function ropeNear(i) {
+  let best = null, bd = 0.3 * Math.max(1, headTarget / 0.45);
+  for (const R of ROPES) {
+    if (R.map !== currentMap || R === SWING.rope) continue;
+    const h = handWorld[i];
+    const t = clamp(R.A.y - h.y, 0.2, R.L);
+    const d = Math.hypot(h.x - R.A.x, h.z - R.A.z) + Math.max(0, h.y - (R.A.y - 0.2)) + Math.max(0, (R.A.y - R.L) - h.y - 0.15);
+    if (d < bd) { bd = d; best = R; }
+  }
+  return best;
+}
+function grabRope(i, R) {
+  const fromVel = SWING.on ? SWING.v.clone() : loco.vel.clone();
+  SWING.on = true; SWING.i = i; SWING.rope = R;
+  SWING.p.copy(handWorld[i]);
+  _rd.subVectors(SWING.p, R.A); SWING.L = clamp(_rd.length(), 0.4, R.L); _rd.setLength(SWING.L); SWING.p.copy(R.A).add(_rd);
+  SWING.v.copy(fromVel);
+  SWING.prevHL.copy(handLocal[i]);
+  loco.touching[0] = loco.touching[1] = false;
+  haptic(i, 0.7, 60);
+}
+function releaseRope() {
+  if (!SWING.on) return;
+  SWING.on = false;
+  loco.vel.copy(SWING.v).multiplyScalar(1.1);
+  if (loco.vel.length() > 8) loco.vel.setLength(8);
+  loco.prevDepth[0] = loco.prevDepth[1] = 1;
+  SWING.rope = null;
+}
+function updateRopes(dt) {
+  // cuerdas libres: se mecen tantito
+  for (const R of ROPES) {
+    if (R.map !== currentMap || R === SWING.rope) continue;
+    _rd.set(Math.sin(elapsed * 0.9 + R.phase) * 0.06, -1, Math.cos(elapsed * 0.7 + R.phase) * 0.04).normalize();
+    R.mesh.quaternion.setFromUnitVectors(_down, _rd); R.mesh.scale.y = R.L;
+    R.knot.position.copy(R.A).addScaledVector(_rd, R.L);
+  }
+  if (!ROPES.some(R => R.map === currentMap)) { if (SWING.on) releaseRope(); return false; }
+  for (let i = 0; i < 2; i++) {
+    const g = (inputSourceForHand[i]?.gamepad?.buttons?.[1]?.value || 0) > 0.6 || (i === 1 && SWING.desk);
+    if (g && !SWING.gripWas[i]) { const R = ropeNear(i); if (R) grabRope(i, R); }
+    if (!g && SWING.on && SWING.i === i) releaseRope();
+    SWING.gripWas[i] = g;
+  }
+  if (!SWING.on) return false;
+  const i = SWING.i, R = SWING.rope;
+  // impulso: jalar o empujar con el brazo te columpia más (como bombear en un columpio)
+  _rv.subVectors(SWING.prevHL, handLocal[i]).multiplyScalar(CONFIG.swingPump);
+  SWING.v.add(_rv);
+  SWING.v.y -= CONFIG.gravity * dt;
+  SWING.v.multiplyScalar(Math.exp(-0.12 * dt));
+  SWING.p.addScaledVector(SWING.v, dt);
+  _rd.subVectors(SWING.p, R.A).setLength(SWING.L); SWING.p.copy(R.A).add(_rd);
+  _rd.normalize(); SWING.v.addScaledVector(_rd, -SWING.v.dot(_rd)); // la cuerda no se estira
+  rig.position.copy(SWING.p).sub(handLocal[i]);
+  const before = _rv.copy(rig.position);
+  resolveBody();
+  if (rig.position.distanceToSquared(before) > 1e-8) { // chocaste con algo: pierdes esa velocidad
+    _rd.subVectors(rig.position, before).normalize(); const vn = SWING.v.dot(_rd); if (vn < 0) SWING.v.addScaledVector(_rd, -vn);
+    SWING.p.add(_rv.subVectors(rig.position, before));
+  }
+  loco.vel.copy(SWING.v);
+  SWING.prevHL.copy(handLocal[i]);
+  // cuerda dibujada hasta tu mano
+  _rd.subVectors(SWING.p, R.A); const len = _rd.length();
+  R.mesh.quaternion.setFromUnitVectors(_down, _rd.normalize()); R.mesh.scale.y = len;
+  R.knot.position.copy(R.A).addScaledVector(_rd, R.L);
+  return true;
+}
+window.addEventListener('keydown', e => { if (e.code === 'KeyF' && document.activeElement?.tagName !== 'INPUT') SWING.desk = !SWING.desk; });
+
 function setMap(name) {
   currentMap = name;
   parkObjects.forEach(o => { o.visible = name === 'park'; });
   LOBBY.group.visible = name === 'lobby';
   INF.group.visible = INF_MAPS.includes(name);
-  sun.visible = name === 'park';
+  CITY.group.visible = name === 'city';
+  DESERT.group.visible = name === 'desert';
+  sun.visible = name === 'park' || name === 'city' || name === 'desert';
+  if (SWING.on) releaseRope();
   colliders.length = 0;
   ceilingY = Infinity;
   if (name === 'park') {
     colliders.push(...parkColliders);
     scene.background.setHex(0x9cc9ef); scene.fog.color.setHex(0x9cc9ef); scene.fog.near = 25; scene.fog.far = 70;
+  } else if (name === 'city') {
+    colliders.push(...CITY.colliders);
+    scene.background.setHex(0x9cc9ef); scene.fog.color.setHex(0x9cc9ef); scene.fog.near = 30; scene.fog.far = 95;
+  } else if (name === 'desert') {
+    colliders.push(...DESERT.colliders);
+    scene.background.setHex(0xf3d6a2); scene.fog.color.setHex(0xf3d6a2); scene.fog.near = 35; scene.fog.far = 115;
   } else if (name === 'lobby') {
     colliders.push(...LOBBY.colliders);
     scene.background.setHex(0x0d0814); scene.fog.color.setHex(0x0d0814); scene.fog.near = 4; scene.fog.far = 14;
@@ -3409,6 +3823,8 @@ function goToMap(name) { // cambia de mapa y te pone en su punto de aparición
   setMap(name);
   if (name === 'park') teleport(SPAWN[0], SPAWN[2], SPAWN[1], 1.0); // en la casita del árbol
   else if (name === 'lobby') teleport((Math.random() - 0.5) * 2, 1.5);
+  else if (name === 'city') teleport(CITY.spawn[0], CITY.spawn[2], CITY.spawn[1]);
+  else if (name === 'desert') teleport(DESERT.spawn[0], DESERT.spawn[2], DESERT.spawn[1]);
   else { const a = Math.random() * Math.PI * 2; teleport(Math.cos(a) * 0.9 + 1, Math.sin(a) * 0.9 + 1); updateInfinite(true); }
 }
 
@@ -3832,7 +4248,7 @@ function loop() {
   if (renderer.xr.isPresenting) updateXRHands();
 
   // 2) Locomoción
-  updateLocomotion(dt);
+  if (!updateRopes(dt)) updateLocomotion(dt);
 
   // 3) Manos en mundo + velocidad
   for (let i = 0; i < 2; i++) {
@@ -3864,6 +4280,8 @@ function loop() {
   updateInfinite();
   flickerInfinite();
   updateToken();
+  updatePortals();
+  updateCity();
 
   // 4) Remotos
   updateDummy();
