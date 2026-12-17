@@ -100,7 +100,7 @@
 <body>
 
 <div id="ui">
-  <h1>SLAP TAG <span>XR</span> <small style="font-size:11px;color:#8a93a3">v47</small></h1>
+  <h1>SLAP TAG <span>XR</span> <small style="font-size:11px;color:#8a93a3">v48</small></h1>
   <input id="nameInput" placeholder="Tu nombre" maxlength="16" autocomplete="off" style="text-transform:none">
   <input id="roomInput" placeholder="Código de sala (ej. mono42)" maxlength="20" autocomplete="off">
   <div class="row">
@@ -133,7 +133,7 @@
       <li><b>VR:</b> empuja el suelo/cajas con las manos para moverte y saltar. Golpea a otros con la mano rápida. Dedos: gatillo = índice, grip = los otros dedos, tocar A/B/X/Y = pulgar.</li>
       <li><b>Altura:</b> joystick DERECHO abajo = más bajo, arriba = más alto. Los brazos se ajustan solos para que siempre alcances el suelo. Se guarda.</li>
       <li><b>Nombre:</b> escríbelo en el panel o en la computadora (MODOS → 3). Se ve sobre tu cabeza.</li>
-      <li><b>Live cam:</b> B (mando derecho) o tecla C saca la pantalla; clic del joystick derecho o tecla V cambia el ángulo (1ª persona, mano, selfie, 3ª persona, arriba, órbita, fija); A o tecla K toma foto.</li>
+      <li><b>Live cam:</b> B (mando derecho) o tecla C saca la pantalla; clic del joystick derecho o tecla V cambia el ángulo (1ª persona, selfie de frente, mano, frente flotando, 3ª persona, arriba, órbita, fija); A o tecla K toma foto.</li>
       <li><b>Mod menu:</b> creador y mods abren una tablita en la mano izquierda con el botón X (o tecla X): volar (gatillo derecho), saltar alto, salto lento, baja/alta gravedad, speed boost, monedas infinitas y mapa arcoíris para todos.</li>
       <li><b>Mods:</b> el creador (👑) da o quita mod. Creador y mods (🛡️) cambian de martillo con el botón Y (o tecla H): rojo = banear, azul = expulsar, dorado = dar/quitar mod (solo creador). Golpea al jugador con el martillo.</li>
       <li><b>Skins y monedas:</b> cada día recibes monedas. Compra skins de animales en el panel o en la computadora (SKINS). El pase de juego desbloquea skins exclusivas. Hay una moneda escondida en cada mapa.</li>
@@ -1191,6 +1191,12 @@ class RemotePlayer {
         renderModPanel();
       });
     }
+    if (m.ow && typeof m.ow.sig === 'string' && Number.isFinite(m.ow.ts) && this.fp === CREATOR_FP && !this.ownerOk && !this.owPending
+        && Math.abs(Date.now() / 1000 - m.ow.ts) < 120) { // el owner debe probar que tiene la llave del creador
+      this.owPending = true;
+      const join = m.ow.j === 1;
+      verifyText(CREATOR_PUB, `owner|${this.id}|${m.ow.ts}`, m.ow.sig).then(ok => { this.owPending = false; if (ok) { this.ownerOk = true; if (join) OWNER.fxQueue.push(this); } });
+    }
     if (typeof m.mc === 'string' && m.mc && this.fp && !MOD.certs[this.fp] && !MOD.revoked.includes(this.fp)) {
       const fp = this.fp;
       verifyText(CREATOR_PUB, 'mod|' + fp, m.mc).then(ok => { if (ok) { MOD.certs[fp] = m.mc; saveMod(); renderModPanel(); } });
@@ -1216,7 +1222,8 @@ class RemotePlayer {
     for (let j = 0; j < 6; j++) this.cur.f[j] += (this.target.f[j] - this.cur.f[j]) * a;
     poseGorilla(this.g, this.cur.head, this.cur.quat, this.cur.hands, this.hasHq ? this.cur.hq : null, this.cur.f);
     this.tag.position.set(this.cur.head.x, this.cur.head.y + 0.2 * (this.g.size || 1), this.cur.head.z);
-    drawNameTag(this.tag, this.name || '…', roleOf(this.fp));
+    const role = roleOf(this.fp);
+    drawNameTag(this.tag, this.name || '…', role === 'creator' && !this.ownerOk ? '' : role); // corona solo si lo probó
     setHandHammer(this.g, this.tool);
     if (this.brokenUntil && elapsed > this.brokenUntil) {
       this.brokenUntil = 0;
@@ -1689,7 +1696,7 @@ function drawHUD() {
   if (elapsed < hudNext) return;
   hudNext = elapsed + 0.15;
   const players = 1 + [...remotes.keys()].filter(k => k !== 'dummy').length;
-  const l0 = `v47 · ${roleIcon(myRole())}${ID.name} · 🪙${coinText()} · `;
+  const l0 = `v48 · ${roleIcon(myRole())}${ID.name} · 🪙${coinText()} · `;
   const l1 = l0 + (roomCode ? `Sala: ${roomCode}  ·  Jugadores: ${players}` : 'Sin sala (modo solo)');
   let l2 = `Vel: ${loco.vel.length().toFixed(1)} m/s  ${loco.touching[0] || loco.touching[1] ? '· agarrado' : ''}`;
   if (GAME.active) {
@@ -1878,7 +1885,7 @@ function sendState(dt) {
     f: fingerCurl.map(v => Math.round(clamp(v, 0, 1) * 9)),
     sk: ECO.skin, sz: Math.round((myGorilla?.size || 1) * 100) / 100, // skin y tamaño
     n: ID.name, tl: MOD.tool,
-    ...(ID.ready && elapsed > (sendState.idNext || 0) ? (sendState.idNext = elapsed + 2, { pk: ID.pub, mc: MOD.certs[ID.fp] || '' }) : {}),
+    ...(ID.ready && elapsed > (sendState.idNext || 0) ? (sendState.idNext = elapsed + 2, { pk: ID.pub, mc: MOD.certs[ID.fp] || '', ...(OWNER.proof && OWNER.proof.id === myId ? { ow: { ts: OWNER.proof.ts, sig: OWNER.proof.sig, j: elapsed - OWNER.joinedAt < 10 ? 1 : 0 } } : {}) }) : {}),
   });
 }
 
@@ -1887,7 +1894,7 @@ ui.create.addEventListener('click', createRoom);
 /* ---------- Auto-actualización ----------
    GitHub Pages y el navegador del Quest guardan versiones viejas de la página.
    Al abrir (y cada minuto fuera de VR) revisamos si hay una versión más nueva y recargamos. */
-const MY_VERSION = 47;
+const MY_VERSION = 48;
 async function checkUpdate() {
   if (renderer.xr.isPresenting) return;
   try {
@@ -2124,7 +2131,7 @@ function drawNameTag(sp, name, role) {
   c.fillStyle = 'rgba(10,12,18,0.6)'; c.beginPath(); c.roundRect ? c.roundRect(8, 10, 496, 76, 30) : c.rect(8, 10, 496, 76); c.fill();
   c.fillStyle = role === 'creator' ? '#ffd54a' : role === 'mod' ? '#7fd8ff' : '#ffffff';
   c.font = 'bold 50px system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
-  c.fillText(roleIcon(role) + name, 256, 50);
+  c.fillText(role === 'creator' ? `👑 OWNER · ${name}` : roleIcon(role) + name, 256, 50);
   sp.userData.tex.needsUpdate = true;
 }
 
@@ -2280,6 +2287,129 @@ function updateRainbow() {
   const t = elapsed * 0.25;
   mats.forEach((m, i) => m.color.setHSL((t + i * 0.13) % 1, 0.85, 0.6));
   scene.background.setHSL((t + 0.5) % 1, 0.7, 0.75); scene.fog.color.copy(scene.background);
+}
+
+/* ============================================================================
+   OWNER: corona dorada en la cabeza y explosión "OWNER SE UNIÓ" al entrar a una sala.
+   Solo sale para quien tiene la llave del creador (lo prueba con una firma; nadie lo puede falsificar).
+   ========================================================================== */
+const OWNER = { proof: null, signing: false, joinedAt: -99, lastRoom: '', fxQueue: [], fx: [] };
+const CROWN_MAT = new THREE.MeshStandardMaterial({ color: 0xffc61a, metalness: 0.9, roughness: 0.25, emissive: 0x6a4000, emissiveIntensity: 0.6 });
+const GEM_MATS = [0xff1744, 0x2979ff, 0x00e676].map(c => new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: 0.5, roughness: 0.1 }));
+function makeCrown() {
+  const c = new THREE.Group();
+  c.add(new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.078, 0.045, 24, 1, true), CROWN_MAT));
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.08, 0.008, 6, 24).rotateX(Math.PI / 2), CROWN_MAT); rim.position.y = -0.022; c.add(rim);
+  for (let i = 0; i < 7; i++) {
+    const a = (i / 7) * Math.PI * 2;
+    const spike = new THREE.Mesh(new THREE.ConeGeometry(0.018, 0.06, 6), CROWN_MAT);
+    spike.position.set(Math.sin(a) * 0.082, 0.05, Math.cos(a) * 0.082); c.add(spike);
+    const ball = new THREE.Mesh(new THREE.SphereGeometry(0.01, 8, 6), CROWN_MAT); ball.position.set(Math.sin(a) * 0.082, 0.083, Math.cos(a) * 0.082); c.add(ball);
+    const gem = new THREE.Mesh(new THREE.SphereGeometry(0.011, 8, 6).scale(1, 1.3, 0.6), GEM_MATS[i % 3]);
+    gem.position.set(Math.sin(a) * 0.086, 0, Math.cos(a) * 0.086); gem.lookAt(0, 0, 0); c.add(gem);
+  }
+  c.position.set(0, 0.15, 0.005); c.rotation.x = -0.12; // un poquito ladeada hacia atrás
+  return c;
+}
+function setCrown(g, on) {
+  if (!g) return;
+  if (on && !g.crown) { g.crown = makeCrown(); g.head.add(g.crown); }
+  if (!on && g.crown) { g.head.remove(g.crown); g.crown = null; }
+}
+// ---- la explosión ----
+function ownerTextSprite(name) {
+  const cv = document.createElement('canvas'); cv.width = 1024; cv.height = 256;
+  const c = cv.getContext('2d');
+  c.textAlign = 'center'; c.textBaseline = 'middle';
+  c.shadowColor = '#ff9800'; c.shadowBlur = 30;
+  c.fillStyle = '#ffd54a'; c.font = 'bold 120px system-ui, sans-serif'; c.fillText('👑 OWNER', 512, 95);
+  c.shadowBlur = 16; c.fillStyle = '#ffffff'; c.font = 'bold 64px system-ui, sans-serif'; c.fillText(`${name || 'Owner'} se unió`, 512, 200);
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, depthTest: false, fog: false }));
+  sp.scale.set(1.6, 0.4, 1); sp.renderOrder = 999;
+  return sp;
+}
+function playBoom() {
+  if (!CONFIG.sound || !actx) return;
+  const t = actx.currentTime, len = Math.floor(actx.sampleRate * 1.2), b = actx.createBuffer(1, len, actx.sampleRate), d = b.getChannelData(0);
+  for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3);
+  const src = actx.createBufferSource(); src.buffer = b;
+  const f = actx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 600;
+  const g = actx.createGain(); g.gain.value = 0.9;
+  src.connect(f).connect(g).connect(actx.destination); src.start(t);
+  const o = actx.createOscillator(), og = actx.createGain();
+  o.frequency.setValueAtTime(110, t); o.frequency.exponentialRampToValueAtTime(30, t + 0.8);
+  og.gain.setValueAtTime(0.6, t); og.gain.exponentialRampToValueAtTime(0.0001, t + 0.9);
+  o.connect(og).connect(actx.destination); o.start(t); o.stop(t + 1);
+}
+function ownerExplosion(pos, name) {
+  const grp = new THREE.Group(); grp.position.copy(pos); scene.add(grp);
+  const N = 220, P = new Float32Array(N * 3), V = [], C = new Float32Array(N * 3), col = new THREE.Color();
+  for (let i = 0; i < N; i++) {
+    const v = new THREE.Vector3().randomDirection().multiplyScalar(2 + Math.random() * 5); v.y = Math.abs(v.y) * 1.2 + 1;
+    V.push(v);
+    col.setHSL(0.08 + Math.random() * 0.07, 1, 0.5 + Math.random() * 0.3); C.set([col.r, col.g, col.b], i * 3);
+  }
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(P, 3)); geo.setAttribute('color', new THREE.BufferAttribute(C, 3));
+  const pts = new THREE.Points(geo, new THREE.PointsMaterial({ size: 0.09, vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+  const ball = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), new THREE.MeshBasicMaterial({ color: 0xffb300, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false }));
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.9, 1, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffe082, transparent: true, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }));
+  const light = new THREE.PointLight(0xffa000, 8, 12);
+  const text = ownerTextSprite(name);
+  grp.add(pts, ball, ring, light, text);
+  OWNER.fx.push({ grp, pts, V, ball, ring, light, text, t: 0 });
+  playBoom(); playVictory();
+  haptic(0, 1, 200); haptic(1, 1, 200);
+  hudFlash(`👑 OWNER ${name || ''} se unió`);
+}
+function updateOwner(dt) {
+  // firma de prueba (se renueva cada minuto o si cambia tu id)
+  const iAmOwner = myRole() === 'creator';
+  if (iAmOwner && !OWNER.signing && myId && (!OWNER.proof || OWNER.proof.id !== myId || Date.now() / 1000 - OWNER.proof.ts > 60)) {
+    OWNER.signing = true;
+    const ts = Math.floor(Date.now() / 1000), id = myId;
+    signText(`owner|${id}|${ts}`).then(sig => { OWNER.proof = { id, ts, sig }; }).catch(() => {}).finally(() => { OWNER.signing = false; });
+  }
+  // entraste a una sala → explosión para ti también
+  if (roomCode !== OWNER.lastRoom) {
+    OWNER.lastRoom = roomCode;
+    if (roomCode && iAmOwner) {
+      OWNER.joinedAt = elapsed; sendState.idNext = 0; // manda la prueba ya
+      const p = new THREE.Vector3(0, 0, -1.6).applyQuaternion(camera.quaternion); p.y = 0;
+      ownerExplosion(p.add(rig.position).add(headL), ID.name);
+    }
+  }
+  // coronas
+  setCrown(myGorilla, iAmOwner);
+  for (const rp of remotes.values()) setCrown(rp.g, rp.ownerOk && roleOf(rp.fp) === 'creator');
+  // explosiones de otros (espera a que se vea su mono)
+  for (let i = OWNER.fxQueue.length - 1; i >= 0; i--) {
+    const rp = OWNER.fxQueue[i];
+    if (!rp.hasState) continue;
+    OWNER.fxQueue.splice(i, 1);
+    ownerExplosion(rp.cur.head.clone(), rp.name);
+  }
+  for (let i = OWNER.fx.length - 1; i >= 0; i--) {
+    const f = OWNER.fx[i]; f.t += dt; const t = f.t;
+    const p = f.pts.geometry.attributes.position;
+    for (let j = 0; j < f.V.length; j++) {
+      f.V[j].y -= 4 * dt; f.V[j].multiplyScalar(1 - 1.2 * dt);
+      p.setXYZ(j, p.getX(j) + f.V[j].x * dt, p.getY(j) + f.V[j].y * dt, p.getZ(j) + f.V[j].z * dt);
+    }
+    p.needsUpdate = true;
+    f.pts.material.opacity = Math.max(0, 1 - t / 2.5);
+    const bs = Math.min(1.2, t * 6); f.ball.scale.setScalar(bs); f.ball.material.opacity = Math.max(0, 0.9 - t * 2);
+    const rs = 0.2 + t * 7; f.ring.scale.set(rs, 1, rs); f.ring.material.opacity = Math.max(0, 1 - t * 1.4);
+    f.light.intensity = Math.max(0, 8 - t * 10);
+    f.text.position.y = 0.7 + t * 0.25; f.text.material.opacity = t < 3 ? 1 : Math.max(0, 1 - (t - 3));
+    const ts = Math.min(1, t * 4); f.text.scale.set(1.6 * ts, 0.4 * ts, 1);
+    if (t > 4.2) {
+      scene.remove(f.grp);
+      f.pts.geometry.dispose(); f.pts.material.dispose(); f.ball.geometry.dispose(); f.ball.material.dispose();
+      f.ring.geometry.dispose(); f.ring.material.dispose(); f.text.material.map.dispose(); f.text.material.dispose();
+      OWNER.fx.splice(i, 1);
+    }
+  }
 }
 
 /* ============================================================================
@@ -2442,18 +2572,19 @@ try { if (location.hash === '#null') FORCE_NULL = true; } catch (_) {}
    B (mando derecho) o tecla C: sacar/guardar la cámara. Es una pantalla grande en tu mano derecha.
    Clic del joystick derecho o tecla V: cambiar de ángulo.
    A (mando derecho) o tecla K: tomar foto (se descarga como imagen).
-   Ángulos: 1ª persona, en la mano, selfie, atrás (3ª persona), arriba, órbita, fija (se queda donde la dejas).
+   Ángulos: 1ª persona, selfie de frente (en la mano), en la mano, frente flotando, atrás (3ª persona), arriba, órbita, fija (se queda donde la dejas).
    ========================================================================== */
 const CAM_MODES = [
   { id: 'fp',     name: '1ª persona' },
+  { id: 'hselfie', name: 'Selfie (de frente)' },
   { id: 'hand',   name: 'En la mano' },
-  { id: 'selfie', name: 'Selfie' },
+  { id: 'selfie', name: 'Frente (flotando)' },
   { id: 'back',   name: '3ª persona' },
   { id: 'top',    name: 'Desde arriba' },
   { id: 'orbit',  name: 'Órbita' },
   { id: 'fixed',  name: 'Fija' },
 ];
-const PHOTO = { on: false, mode: 0, bWas: false, aWas: false, sWas: false, next: 0, orbitA: 0, fixedSet: false };
+const PHOTO = { on: false, mode: 1, bWas: false, aWas: false, sWas: false, next: 0, orbitA: 0, fixedSet: false };
 PHOTO.rt = new THREE.WebGLRenderTarget(480, 360);
 PHOTO.cam = new THREE.PerspectiveCamera(70, 4 / 3, 0.03, 120);
 scene.add(PHOTO.cam);
@@ -2524,7 +2655,7 @@ function renderPhotoView(target) {
   const wasRoot = myGorilla?.root.visible, wasHud = hud.visible, wasDev = PHOTO.dev.visible, wasDrone = PHOTO.drone.visible;
   if (myGorilla) myGorilla.root.visible = id !== 'fp'; // en 1ª persona ves como tú; en los demás sales tú
   hud.visible = false; PHOTO.drone.visible = false;
-  if (id !== 'fp') PHOTO.dev.visible = id !== 'hand' ? wasDev : false;
+  if (id !== 'fp') PHOTO.dev.visible = (id === 'hand' || id === 'hselfie') ? false : wasDev;
   PHOTO.screen.visible = false;
   renderer.xr.enabled = false;
   renderer.setRenderTarget(target);
@@ -2582,9 +2713,11 @@ function updatePhotoCam(dt) {
   if (!PHOTO.on) return;
   // pantalla en tu mano derecha (en la computadora, abajo a la derecha de tu vista)
   if (renderer.xr.isPresenting) {
-    PHOTO.dev.position.copy(handShown[1]);
-    PHOTO.dev.quaternion.copy(handQuat[1]);
-    PHOTO.dev.translateY(0.16); PHOTO.dev.translateZ(-0.02);
+    // la pantalla siempre derecha (horizontal) y mirando hacia tu cara, aunque gires la mano
+    PHOTO.dev.position.copy(handShown[1]); PHOTO.dev.position.y += 0.12;
+    _pcOff.copy(rig.position).add(headL);
+    _pcOff.y = PHOTO.dev.position.y + (_pcOff.y - PHOTO.dev.position.y) * 0.5; // inclinada un poco hacia ti
+    PHOTO.dev.up.set(0, 1, 0); PHOTO.dev.lookAt(_pcOff);
   } else {
     _pcOff.set(0.22, -0.14, -0.45).applyQuaternion(camera.quaternion);
     PHOTO.dev.position.copy(rig.position).add(headL).add(_pcOff);
@@ -2601,9 +2734,14 @@ function updatePhotoCam(dt) {
   const k = Math.min(1, dt * 8);
   if (id === 'fp') {
     PHOTO.cam.position.copy(head); PHOTO.cam.quaternion.copy(camera.quaternion);
-  } else if (id === 'hand') {
-    PHOTO.cam.position.copy(PHOTO.dev.position); PHOTO.cam.quaternion.copy(PHOTO.dev.quaternion);
-    PHOTO.cam.translateZ(-0.03);
+  } else if (id === 'hand') { // lente de atrás: ve hacia donde apunta la pantalla, sin ladearse
+    _cpos.copy(PHOTO.dev.position);
+    _cf.set(0, 0, -1).applyQuaternion(PHOTO.dev.quaternion);
+    camLookFrom(_cpos, _pcOff.copy(_cpos).add(_cf), 1);
+  } else if (id === 'hselfie') { // lente de enfrente: como la cámara frontal del celular, te ves tú
+    _cf.set(0, 0, 1).applyQuaternion(PHOTO.dev.quaternion);
+    _cpos.copy(PHOTO.dev.position).addScaledVector(_cf, 0.03);
+    camLookFrom(_cpos, _pcOff.copy(head).add(_cf.set(0, -0.08 * s, 0)), 1);
   } else if (id === 'selfie') {
     camLookFrom(_cpos.copy(head).addScaledVector(_cf, 1.0 * s).add(_pcOff.set(0, 0.15 * s, 0)), head, k);
   } else if (id === 'back') {
@@ -2619,7 +2757,7 @@ function updatePhotoCam(dt) {
   }
   PHOTO.cam.updateMatrixWorld(true);
   // la cámara voladora se ve en el mundo (menos en 1ª persona y en la mano)
-  PHOTO.drone.visible = id !== 'fp' && id !== 'hand';
+  PHOTO.drone.visible = id !== 'fp' && id !== 'hand' && id !== 'hselfie';
   if (PHOTO.drone.visible) { PHOTO.drone.position.copy(PHOTO.cam.position); PHOTO.drone.quaternion.copy(PHOTO.cam.quaternion); PHOTO.rec.visible = (elapsed % 1) < 0.6; }
   if (PHOTO.shoot) { PHOTO.shoot = false; takePhoto(); }
   if (elapsed > PHOTO.next) { PHOTO.next = elapsed + 1 / 15; renderPhotoView(PHOTO.rt); } // pantalla en vivo (15 fps)
@@ -3366,6 +3504,7 @@ function loop() {
   updateMonsterMode();
   updateModTools();
   updateModTablet();
+  updateOwner(dt);
   updateNullMode(dt);
   updatePhotoCam(dt);
   updateRainbow();
