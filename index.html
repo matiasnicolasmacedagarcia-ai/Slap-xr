@@ -100,7 +100,7 @@
 <body>
 
 <div id="ui">
-  <h1>SLAP TAG <span>XR</span> <small style="font-size:11px;color:#8a93a3">v50</small></h1>
+  <h1>SLAP TAG <span>XR</span> <small style="font-size:11px;color:#8a93a3">v51</small></h1>
   <input id="nameInput" placeholder="Tu nombre" maxlength="16" autocomplete="off" style="text-transform:none">
   <input id="roomInput" placeholder="Código de sala (ej. mono42)" maxlength="20" autocomplete="off">
   <div class="row">
@@ -133,7 +133,7 @@
       <li><b>VR:</b> empuja el suelo/cajas con las manos para moverte y saltar. Golpea a otros con la mano rápida. Dedos: gatillo = índice, grip = los otros dedos, tocar A/B/X/Y = pulgar.</li>
       <li><b>Altura:</b> joystick DERECHO abajo = más bajo, arriba = más alto. Los brazos se ajustan solos para que siempre alcances el suelo. Se guarda.</li>
       <li><b>Nombre:</b> escríbelo en el panel o en la computadora (MODOS → 3). Se ve sobre tu cabeza.</li>
-      <li><b>Live cam:</b> B (mando derecho) o tecla C saca la pantalla; gatillo de abajo (grip) derecho, clic del joystick derecho o tecla V cambian el ángulo (1ª persona, selfie de frente, mano, frente flotando, 3ª persona, arriba, órbita, fija); A o tecla K toma foto.</li>
+      <li><b>Live cam:</b> B (mando derecho) o tecla C la saca. Toca B para soltarla (se queda flotando) y otra vez para agarrarla (o agárrala con el grip). Mantén B para guardarla. Grip o clic del joystick cambian el ángulo. A = foto; mantén A = grabar video (toca A para parar). Teclas: K foto, R grabar, G soltar.</li>
       <li><b>Mod menu:</b> creador y mods abren una tablita en la mano izquierda con el botón X (o tecla X): volar (gatillo derecho), saltar alto, salto lento, baja/alta gravedad, speed boost, monedas infinitas y mapa arcoíris para todos.</li>
       <li><b>Mods:</b> el creador (👑) da o quita mod. Creador y mods (🛡️) cambian de martillo con el botón Y (o tecla H): rojo = banear, azul = expulsar, dorado = dar/quitar mod (solo creador). Golpea al jugador con el martillo.</li>
       <li><b>Skins y monedas:</b> cada día recibes monedas. Compra skins de animales en el panel o en la computadora (SKINS). El pase de juego desbloquea skins exclusivas. Hay una moneda escondida en cada mapa.</li>
@@ -192,6 +192,10 @@ const CONFIG = {
   handScale: 1.9,               // tamaño de las manos con dedos (grandes, como el dibujo)
   showOwnArms: true,            // ver tus propios brazos de gorila en primera persona
   armThickness: 0.05,           // grosor de los brazos (m, antes de escalar al tamaño del mono)
+  videoWidth: 854,              // resolución del video de la cámara
+  videoHeight: 480,
+  videoFps: 24,
+  videoMaxSeconds: 180,         // se detiene sola a los 3 minutos
   longArmsFactor: 1.45,         // mod menu "Brazos largos": cuánto más lejos llegan tus manos
   upperArmLength: 0.19,         // m: hombro → codo (con el brazo completo abajo queda RECTO hasta el suelo)
   forearmLength: 0.20,          // m: codo → mano
@@ -1697,7 +1701,7 @@ function drawHUD() {
   if (elapsed < hudNext) return;
   hudNext = elapsed + 0.15;
   const players = 1 + [...remotes.keys()].filter(k => k !== 'dummy').length;
-  const l0 = `v50 · ${roleIcon(myRole())}${ID.name} · 🪙${coinText()} · `;
+  const l0 = `v51 · ${roleIcon(myRole())}${ID.name} · 🪙${coinText()} · `;
   const l1 = l0 + (roomCode ? `Sala: ${roomCode}  ·  Jugadores: ${players}` : 'Sin sala (modo solo)');
   let l2 = `Vel: ${loco.vel.length().toFixed(1)} m/s  ${loco.touching[0] || loco.touching[1] ? '· agarrado' : ''}`;
   if (GAME.active) {
@@ -1895,7 +1899,7 @@ ui.create.addEventListener('click', createRoom);
 /* ---------- Auto-actualización ----------
    GitHub Pages y el navegador del Quest guardan versiones viejas de la página.
    Al abrir (y cada minuto fuera de VR) revisamos si hay una versión más nueva y recargamos. */
-const MY_VERSION = 50;
+const MY_VERSION = 51;
 async function checkUpdate() {
   if (renderer.xr.isPresenting) return;
   try {
@@ -2585,7 +2589,9 @@ const CAM_MODES = [
   { id: 'orbit',  name: 'Órbita' },
   { id: 'fixed',  name: 'Fija' },
 ];
-const PHOTO = { on: false, mode: 1, bWas: false, aWas: false, sWas: false, gWas: false, devInit: false, next: 0, orbitA: 0, fixedSet: false };
+const PHOTO = { held: true, hand: 1, bDownAt: -1, bLong: false, aDownAt: -1, aLong: false, gripWas: [false, false], on: false, mode: 1, bWas: false, aWas: false, sWas: false, gWas: false, devInit: false, next: 0, orbitA: 0, fixedSet: false };
+const REC = { on: false, mr: null, chunks: [], start: 0, next: 0, labelNext: 0, dest: null };
+REC.cv = document.createElement('canvas');
 PHOTO.rt = new THREE.WebGLRenderTarget(480, 360); PHOTO.rt.texture.colorSpace = THREE.SRGBColorSpace; // colores correctos
 PHOTO.cam = new THREE.PerspectiveCamera(70, 4 / 3, 0.03, 120);
 scene.add(PHOTO.cam);
@@ -2630,13 +2636,16 @@ function drawCamLabel() {
   c.fillStyle = 'rgba(0,0,0,0.6)'; c.fillRect(0, 0, 512, 64);
   c.fillStyle = '#ff3030'; c.beginPath(); c.arc(30, 32, 12, 0, Math.PI * 2); c.fill();
   c.fillStyle = '#fff'; c.font = 'bold 34px system-ui, sans-serif';
-  c.fillText(`LIVE · ${CAM_MODES[PHOTO.mode].name}  (${PHOTO.mode + 1}/${CAM_MODES.length})`, 54, 44);
+  if (REC.on) {
+    const t = Math.floor(elapsed - REC.start);
+    c.fillStyle = '#ff5050'; c.fillText(`REC ${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')} · ${CAM_MODES[PHOTO.mode].name}`, 54, 44);
+  } else c.fillText(`LIVE · ${CAM_MODES[PHOTO.mode].name}  (${PHOTO.mode + 1}/${CAM_MODES.length})`, 54, 44);
   PHOTO.labelTex.needsUpdate = true;
 }
 drawCamLabel();
 function togglePhotoCam() {
-  PHOTO.on = !PHOTO.on; PHOTO.dev.visible = PHOTO.on;
-  if (!PHOTO.on) PHOTO.drone.visible = false;
+  PHOTO.on = !PHOTO.on; PHOTO.dev.visible = PHOTO.on; PHOTO.held = true; PHOTO.hand = 1; PHOTO.devInit = false;
+  if (!PHOTO.on) { PHOTO.drone.visible = false; if (REC.on) stopRecording(); }
   hudFlash(PHOTO.on ? `📷 Live cam: ${CAM_MODES[PHOTO.mode].name}` : 'Cámara guardada');
 }
 function nextCamMode() {
@@ -2649,6 +2658,8 @@ window.addEventListener('keydown', e => {
   if (e.code === 'KeyC') togglePhotoCam();
   if (e.code === 'KeyV' && PHOTO.on) nextCamMode();
   if (e.code === 'KeyK' && PHOTO.on) PHOTO.shoot = true;
+  if (e.code === 'KeyR' && PHOTO.on) REC.on ? stopRecording() : startRecording();
+  if (e.code === 'KeyG' && PHOTO.on) dropOrGrabCam(1);
 });
 function renderPhotoView(target) {
   const id = CAM_MODES[PHOTO.mode].id;
@@ -2699,6 +2710,83 @@ function playShutter() {
   const src = actx.createBufferSource(); src.buffer = b; const g = actx.createGain(); g.gain.value = 0.35;
   src.connect(g).connect(actx.destination); src.start(t);
 }
+// ---- soltar / agarrar ----
+function dropOrGrabCam(i) {
+  if (!PHOTO.on) return;
+  PHOTO.held = !PHOTO.held; PHOTO.hand = i; PHOTO.devInit = true;
+  haptic(i, 0.4, 30);
+  hudFlash(PHOTO.held ? '📷 Agarraste la cámara' : '📷 Cámara soltada (se queda flotando). Agárrala con el grip o con B');
+}
+// ---- grabar video ----
+function startRecording() {
+  if (REC.on || !PHOTO.on) return;
+  if (typeof MediaRecorder === 'undefined' || !REC.cv.captureStream) { hudFlash('Tu navegador no puede grabar video'); return; }
+  const W = CONFIG.videoWidth, H = CONFIG.videoHeight;
+  REC.cv.width = W; REC.cv.height = H;
+  REC.ctx = REC.cv.getContext('2d'); REC.img = REC.ctx.createImageData(W, H); REC.px = new Uint8Array(W * H * 4);
+  REC.rt = new THREE.WebGLRenderTarget(W, H); REC.rt.texture.colorSpace = THREE.SRGBColorSpace;
+  const stream = REC.cv.captureStream(CONFIG.videoFps);
+  try { // sonido del juego en el video
+    ensureAudio();
+    if (actx) {
+      REC.dest = actx.createMediaStreamDestination();
+      REC.dest.stream.getAudioTracks().forEach(t => stream.addTrack(t));
+    }
+  } catch (_) {}
+  const types = ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4'];
+  const mime = types.find(t => { try { return MediaRecorder.isTypeSupported(t); } catch (_) { return false; } }) || '';
+  try { REC.mr = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 4000000 } : { videoBitsPerSecond: 4000000 }); }
+  catch (_) { hudFlash('No se pudo grabar video'); return; }
+  REC.mime = REC.mr.mimeType || mime || 'video/webm';
+  REC.chunks = [];
+  REC.mr.ondataavailable = e => { if (e.data && e.data.size) REC.chunks.push(e.data); };
+  REC.mr.onstop = saveRecording;
+  REC.mr.start(1000);
+  REC.on = true; REC.start = elapsed; REC.next = 0;
+  PHOTO.screen.material.map = REC.rt.texture; PHOTO.screen.material.needsUpdate = true; // la pantalla muestra lo que grabas
+  haptic(1, 0.6, 80); hudFlash('🔴 Grabando… (toca A para parar)'); drawCamLabel();
+}
+function stopRecording() {
+  if (!REC.on) return;
+  REC.on = false;
+  try { REC.mr.stop(); } catch (_) {}
+  PHOTO.screen.material.map = PHOTO.rt.texture; PHOTO.screen.material.needsUpdate = true;
+  haptic(1, 0.6, 80); hudFlash('⏹️ Guardando video…'); drawCamLabel();
+}
+function saveRecording() {
+  const blob = new Blob(REC.chunks, { type: REC.mime });
+  REC.chunks = [];
+  if (REC.rt) { REC.rt.dispose(); REC.rt = null; }
+  REC.dest = null;
+  if (!blob.size) { hudFlash('El video salió vacío'); return; }
+  const url = URL.createObjectURL(blob), a = document.createElement('a');
+  a.href = url; a.download = `slaptag-video-${Date.now()}.${REC.mime.includes('mp4') ? 'mp4' : 'webm'}`;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+  hudFlash('🎬 ¡Video guardado!');
+}
+function recordFrame() {
+  const W = REC.cv.width, H = REC.cv.height;
+  renderPhotoView(REC.rt);
+  renderer.readRenderTargetPixels(REC.rt, 0, 0, W, H, REC.px);
+  const row = W * 4;
+  for (let y = 0; y < H; y++) REC.img.data.set(REC.px.subarray((H - 1 - y) * row, (H - y) * row), y * row); // voltear
+  REC.ctx.putImageData(REC.img, 0, 0);
+  REC.ctx.fillStyle = 'rgba(0,0,0,0.4)'; REC.ctx.fillRect(0, H - 26, W, 26);
+  REC.ctx.fillStyle = '#fff'; REC.ctx.font = 'bold 15px system-ui, sans-serif'; REC.ctx.fillText(`Slap Tag XR · ${ID.name}`, 10, H - 8);
+  if (elapsed > REC.labelNext) { REC.labelNext = elapsed + 1; drawCamLabel(); }
+  if (elapsed - REC.start > CONFIG.videoMaxSeconds) stopRecording(); // límite
+}
+// el sonido del juego también va al video
+if (typeof AudioNode !== 'undefined') {
+  const origConnect = AudioNode.prototype.connect;
+  AudioNode.prototype.connect = function (dst, ...rest) {
+    const r = origConnect.call(this, dst, ...rest);
+    try { if (REC.on && REC.dest && actx && dst === actx.destination) origConnect.call(this, REC.dest); } catch (_) {}
+    return r;
+  };
+}
+
 const _ch = new THREE.Vector3(), _cf = new THREE.Vector3(), _cpos = new THREE.Vector3(), _cq = new THREE.Quaternion(), _pcOff = new THREE.Vector3(), _cm = new THREE.Matrix4(), _up = new THREE.Vector3(0, 1, 0);
 function camLookFrom(pos, target, k) {
   // mueve la cámara suave hacia pos, mirando a target
@@ -2711,17 +2799,35 @@ function updatePhotoCam(dt) {
   const gp = inputSourceForHand[1]?.gamepad;
   const bb = gp?.buttons?.[5]?.pressed || false, ab = gp?.buttons?.[4]?.pressed || false, sb = gp?.buttons?.[3]?.pressed || false;
   const gb = (gp?.buttons?.[1]?.value || 0) > 0.6; // gatillo de abajo (grip) = cambiar perspectiva
-  if (bb && !PHOTO.bWas) { togglePhotoCam(); PHOTO.devInit = false; }
-  if (((sb && !PHOTO.sWas) || (gb && !PHOTO.gWas)) && PHOTO.on) nextCamMode();
-  PHOTO.gWas = gb;
-  if (ab && !PHOTO.aWas && PHOTO.on) PHOTO.shoot = true;
+  // B: toque = sacar / soltar / agarrar la cámara · mantener = guardarla
+  if (bb && !PHOTO.bWas) { PHOTO.bDownAt = elapsed; PHOTO.bLong = false; }
+  if (bb && PHOTO.on && !PHOTO.bLong && elapsed - PHOTO.bDownAt > 0.6) { PHOTO.bLong = true; togglePhotoCam(); }
+  if (!bb && PHOTO.bWas && !PHOTO.bLong) { if (!PHOTO.on) togglePhotoCam(); else dropOrGrabCam(1); }
+  if (sb && !PHOTO.sWas && PHOTO.on) nextCamMode();
+  // grip: si la cámara está flotando y tu mano está cerca, la agarras; si la traes en la mano, cambia la perspectiva
+  for (let i = 0; i < 2; i++) {
+    const g = (inputSourceForHand[i]?.gamepad?.buttons?.[1]?.value || 0) > 0.6;
+    if (g && !PHOTO.gripWas[i] && PHOTO.on) {
+      if (!PHOTO.held && handShown[i].distanceTo(PHOTO.dev.position) < 0.3 * Math.max(1, headTarget / 0.45)) { PHOTO.held = true; PHOTO.hand = i; PHOTO.devInit = true; haptic(i, 0.5, 40); hudFlash('📷 Agarraste la cámara'); }
+      else if (PHOTO.held && PHOTO.hand === i) nextCamMode();
+    }
+    PHOTO.gripWas[i] = g;
+  }
+  // A: toque = foto · mantener = empezar a grabar video · tocar otra vez = parar
+  if (ab && !PHOTO.aWas) { PHOTO.aDownAt = elapsed; PHOTO.aLong = false; }
+  if (ab && PHOTO.on && !PHOTO.aLong && !REC.on && elapsed - PHOTO.aDownAt > 0.6) { PHOTO.aLong = true; startRecording(); }
+  if (!ab && PHOTO.aWas && !PHOTO.aLong && PHOTO.on) { if (REC.on) stopRecording(); else PHOTO.shoot = true; }
   PHOTO.bWas = bb; PHOTO.aWas = ab; PHOTO.sWas = sb;
   if (!PHOTO.on) return;
   // pantalla en tu mano derecha (en la computadora, abajo a la derecha de tu vista)
-  if (renderer.xr.isPresenting) {
-    // la pantalla siempre derecha (horizontal) y mirando hacia tu cara, aunque gires la mano
+  if (!PHOTO.held) {
+    // suelta: se queda flotando donde la dejaste y gira despacio para mirarte (como trípode)
+    _pcOff.copy(rig.position).add(headL);
+    _cm.lookAt(_pcOff, PHOTO.dev.position, _up); _cq.setFromRotationMatrix(_cm);
+    PHOTO.dev.quaternion.slerp(_cq, 1 - Math.exp(-dt * 4));
+  } else if (renderer.xr.isPresenting) {
     // suavizado (estabilizador): la pantalla no tiembla con tu pulso
-    _cpos.copy(handShown[1]); _cpos.y += 0.12;
+    _cpos.copy(handShown[PHOTO.hand]); _cpos.y += 0.12;
     const kd = PHOTO.devInit ? 1 - Math.exp(-dt * 10) : 1; PHOTO.devInit = true;
     PHOTO.dev.position.lerp(_cpos, kd);
     _pcOff.copy(rig.position).add(headL);
@@ -2771,7 +2877,8 @@ function updatePhotoCam(dt) {
   PHOTO.drone.visible = id !== 'fp' && id !== 'hand' && id !== 'hselfie';
   if (PHOTO.drone.visible) { PHOTO.drone.position.copy(PHOTO.cam.position); PHOTO.drone.quaternion.copy(PHOTO.cam.quaternion); PHOTO.rec.visible = (elapsed % 1) < 0.6; }
   if (PHOTO.shoot) { PHOTO.shoot = false; takePhoto(); }
-  if (elapsed > PHOTO.next) { PHOTO.next = elapsed + 1 / 30; renderPhotoView(PHOTO.rt); } // pantalla en vivo (30 fps, más fluida)
+  if (REC.on) { if (elapsed > REC.next) { REC.next = elapsed + 1 / CONFIG.videoFps; recordFrame(); } }
+  else if (elapsed > PHOTO.next) { PHOTO.next = elapsed + 1 / 30; renderPhotoView(PHOTO.rt); } // pantalla en vivo (30 fps, más fluida)
 }
 
 /* ============================================================================
