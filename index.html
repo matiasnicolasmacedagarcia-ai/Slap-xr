@@ -100,7 +100,7 @@
 <body>
 
 <div id="ui">
-  <h1>SLAP TAG <span>XR</span> <small style="font-size:11px;color:#8a93a3">v41</small></h1>
+  <h1>SLAP TAG <span>XR</span> <small style="font-size:11px;color:#8a93a3">v42</small></h1>
   <input id="nameInput" placeholder="Tu nombre" maxlength="16" autocomplete="off" style="text-transform:none">
   <input id="roomInput" placeholder="Código de sala (ej. mono42)" maxlength="20" autocomplete="off">
   <div class="row">
@@ -133,6 +133,7 @@
       <li><b>VR:</b> empuja el suelo/cajas con las manos para moverte y saltar. Golpea a otros con la mano rápida. Dedos: gatillo = índice, grip = los otros dedos, tocar A/B/X/Y = pulgar.</li>
       <li><b>Altura:</b> joystick DERECHO abajo = más bajo, arriba = más alto. Los brazos se ajustan solos para que siempre alcances el suelo. Se guarda.</li>
       <li><b>Nombre:</b> escríbelo en el panel o en la computadora (MODOS → 3). Se ve sobre tu cabeza.</li>
+      <li><b>Mod menu:</b> creador y mods abren una tablita en la mano izquierda con el botón X (o tecla X): volar (gatillo derecho), saltar alto, salto lento, baja/alta gravedad, speed boost y mapa arcoíris para todos.</li>
       <li><b>Mods:</b> el creador (👑) da o quita mod. Creador y mods (🛡️) cambian de martillo con el botón Y (o tecla H): rojo = banear, azul = expulsar, dorado = dar/quitar mod (solo creador). Golpea al jugador con el martillo.</li>
       <li><b>Skins y monedas:</b> cada día recibes monedas. Compra skins de animales en el panel o en la computadora (SKINS). El pase de juego desbloquea skins exclusivas. Hay una moneda escondida en cada mapa.</li>
       <li><b>Tamaño:</b> joystick DERECHO abajo = chico, arriba = grande. Los demás te ven de ese tamaño.</li>
@@ -792,6 +793,7 @@ document.addEventListener('mousemove', e => {
 });
 document.addEventListener('mousedown', e => {
   if (document.pointerLockElement !== renderer.domElement) return;
+  if (e.button === 0 && desktopTabletClick()) return; // clic en el mod menu
   if (e.button === 0 && desktopKeyClick()) return; // clic sobre la computadora
   if (e.button === 0) startPunch(1);
   if (e.button === 2) startPunch(0);
@@ -956,13 +958,17 @@ function updateLocomotion(dt) {
 
   // 1) Movimiento libre (gravedad) si ninguna mano está anclada
   if (!wasTouching) {
-    loco.vel.y -= CONFIG.gravity * dt;
-    if (loco.grounded) {
+    // Trucos del mod menu: gravedad, salto lento y volar
+    const gMul = CHEATS.fly ? 0 : CHEATS.lowGrav ? 0.35 : CHEATS.highGrav ? 2.2 : 1;
+    const tdt = CHEATS.slowJump && !loco.grounded ? dt * 0.5 : dt; // salto en cámara lenta
+    loco.vel.y -= CONFIG.gravity * gMul * tdt;
+    if (CHEATS.fly) flyMove(dt);
+    if (loco.grounded && !CHEATS.fly) {
       const f = Math.exp(-CONFIG.groundFriction * dt);
       loco.vel.x *= f; loco.vel.z *= f;
     }
     if (!renderer.xr.isPresenting) applyDesktopWalk(dt);
-    rig.position.addScaledVector(loco.vel, dt);
+    rig.position.addScaledVector(loco.vel, tdt);
   }
 
   // 2) Manos: anclaje / nuevo contacto
@@ -972,7 +978,7 @@ function updateLocomotion(dt) {
   _slide.set(0, 0, 0);
   for (let i = 0; i < 2; i++) {
     _target.copy(rig.position).add(handLocal[i]);
-    const depth = sphereContact(_target, CONFIG.handRadius, _tn);
+    const depth = CHEATS.fly ? -1 : sphereContact(_target, CONFIG.handRadius, _tn); // volando, las manos no se agarran
     if (loco.touching[i] && depth > -CONFIG.handStickSlop) {
       const nrm = loco.normals[i];
       // En paredes (normal casi horizontal) la mano resbala hacia abajo: no te quedas colgado
@@ -1065,7 +1071,10 @@ function updateLocomotion(dt) {
     }
     if (used) {
       loco.vel.divideScalar(used).multiplyScalar(CONFIG.jumpMultiplier * (renderer.xr.isPresenting ? CONFIG.pushBoost : 1) * (GAME.monsters.has(myId) ? CONFIG.monsterPushBoost : 1));
-      if (loco.vel.length() > CONFIG.maxSpeed) loco.vel.setLength(CONFIG.maxSpeed);
+      if (CHEATS.highJump) loco.vel.y = Math.max(loco.vel.y, 0) * 2.2 + Math.min(loco.vel.y, 0); // saltar alto
+      if (CHEATS.speed) { loco.vel.x *= 1.7; loco.vel.z *= 1.7; }                                 // speed boost
+      const vmax = CONFIG.maxSpeed * (CHEATS.speed || CHEATS.highJump ? 1.8 : 1);
+      if (loco.vel.length() > vmax) loco.vel.setLength(vmax);
     }
     loco.histCount = 0; loco.peak = 0;
     if (fling) {
@@ -1663,7 +1672,7 @@ function drawHUD() {
   if (elapsed < hudNext) return;
   hudNext = elapsed + 0.15;
   const players = 1 + [...remotes.keys()].filter(k => k !== 'dummy').length;
-  const l0 = `v41 · ${roleIcon(myRole())}${ID.name} · 🪙${ECO.coins} · `;
+  const l0 = `v42 · ${roleIcon(myRole())}${ID.name} · 🪙${ECO.coins} · `;
   const l1 = l0 + (roomCode ? `Sala: ${roomCode}  ·  Jugadores: ${players}` : 'Sin sala (modo solo)');
   let l2 = `Vel: ${loco.vel.length().toFixed(1)} m/s  ${loco.touching[0] || loco.touching[1] ? '· agarrado' : ''}`;
   if (GAME.active) {
@@ -1861,7 +1870,7 @@ ui.create.addEventListener('click', createRoom);
 /* ---------- Auto-actualización ----------
    GitHub Pages y el navegador del Quest guardan versiones viejas de la página.
    Al abrir (y cada minuto fuera de VR) revisamos si hay una versión más nueva y recargamos. */
-const MY_VERSION = 41;
+const MY_VERSION = 42;
 async function checkUpdate() {
   if (renderer.xr.isPresenting) return;
   try {
@@ -1971,7 +1980,7 @@ function setMyName(n) {
 async function modAction(act, targetFp) {
   const role = myRole();
   if (!role || !targetFp) return;
-  if (targetFp === CREATOR_FP && act !== 'unban') { hudFlash('👑 No se puede contra el creador'); return; }
+  if (targetFp === CREATOR_FP && act !== 'unban' && act !== 'rainbow') { hudFlash('👑 No se puede contra el creador'); return; }
   if ((act === 'mod' || act === 'unban') && role !== 'creator') return;
   const ts = Date.now();
   let msg;
@@ -1997,17 +2006,18 @@ async function handleModMsg(m) {
     delete MOD.certs[m.fp]; saveMod();
     if (m.fp === ID.fp) { MOD.tool = ''; hudFlash('Ya no eres moderador'); }
   } else if (m.t === 'modact') {
-    if (!m.pk || typeof m.by !== 'string' || typeof m.target !== 'string' || !['ban', 'kick', 'unban'].includes(m.act)) return;
+    if (!m.pk || typeof m.by !== 'string' || typeof m.target !== 'string' || !['ban', 'kick', 'unban', 'rainbow'].includes(m.act)) return;
     if (Math.abs(Date.now() - (+m.ts || 0)) > 120000) return;                   // órdenes viejas no valen
     if ((await fpOf(m.pk)) !== m.by) return;                                     // la llave debe ser de quien firma
     const isCreator = m.by === CREATOR_FP;
     const isMod = !isCreator && m.mc && !MOD.revoked.includes(m.by) && await verifyText(CREATOR_PUB, 'mod|' + m.by, m.mc);
     if (!isCreator && !isMod) return;                                            // solo creador o mods
     if (m.act === 'unban' && !isCreator) return;
-    if (m.target === CREATOR_FP && m.act !== 'unban') return;                    // nadie banea al creador
+    if (m.target === CREATOR_FP && !['unban', 'rainbow'].includes(m.act)) return; // nadie banea al creador
     if (!(await verifyText(m.pk, `${m.act}|${m.target}|${m.ts}`, m.sig))) return;
     if (isMod && !MOD.certs[m.by]) { MOD.certs[m.by] = m.mc; saveMod(); }
     if (m.act === 'unban') { MOD.bans = m.target === '*' ? [] : MOD.bans.filter(f => f !== m.target); saveMod(); hudFlash('Desbaneado'); renderModPanel(); return; }
+    if (m.act === 'rainbow') { setRainbow(m.target === 'on'); return; }
     if (m.act === 'ban' && !MOD.bans.includes(m.target)) { MOD.bans.push(m.target); saveMod(); }
     const who = nameOfFp(m.target);
     if (m.target === ID.fp) { beRemoved(m.act); return; }
@@ -2136,6 +2146,123 @@ document.getElementById('btnCreator').addEventListener('click', () => {
   initIdentity();
 });
 initIdentity();
+
+/* ============================================================================
+   MOD MENU EN TU MANO (tablita) — solo creador y mods
+   Botón X (mando izquierdo) o tecla X: abre/cierra la tablita en tu mano izquierda.
+   Toca las opciones con la punta del índice derecho (escritorio: apunta y clic).
+   ========================================================================== */
+const CHEATS = { fly: false, highJump: false, slowJump: false, lowGrav: false, highGrav: false, speed: false };
+const TABLET_ITEMS = [
+  ['fly', '🕊️ Volar'], ['highJump', '🦘 Saltar alto'], ['slowJump', '🐢 Salto lento'],
+  ['lowGrav', '🌙 Baja gravedad'], ['highGrav', '🪨 Alta gravedad'], ['speed', '⚡ Speed boost'],
+  ['rainbow', '🌈 Mapa arcoíris'], ['close', '✖ Cerrar'],
+];
+const TABLET = { open: false, xWas: false, cool: 0, cv: document.createElement('canvas') };
+TABLET.cv.width = 512; TABLET.cv.height = 720;
+TABLET.tex = new THREE.CanvasTexture(TABLET.cv); TABLET.tex.colorSpace = THREE.SRGBColorSpace;
+TABLET.mesh = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 0.225), new THREE.MeshBasicMaterial({ map: TABLET.tex, side: THREE.DoubleSide, transparent: true }));
+TABLET.mesh.visible = false; scene.add(TABLET.mesh);
+function drawTablet() {
+  const c = TABLET.cv.getContext('2d'), W = 512, H = 720;
+  c.clearRect(0, 0, W, H);
+  c.fillStyle = 'rgba(12,10,22,0.92)'; c.beginPath(); c.roundRect ? c.roundRect(4, 4, W - 8, H - 8, 36) : c.rect(4, 4, W - 8, H - 8); c.fill();
+  c.strokeStyle = myRole() === 'creator' ? '#ffd54a' : '#7fd8ff'; c.lineWidth = 6; c.stroke();
+  c.fillStyle = c.strokeStyle; c.font = 'bold 40px system-ui, sans-serif'; c.textAlign = 'center';
+  c.fillText(myRole() === 'creator' ? '👑 MOD MENU' : '🛡️ MOD MENU', W / 2, 62);
+  TABLET_ITEMS.forEach(([id, label], i) => {
+    const y = 92 + i * 78, on = id === 'rainbow' ? RAINBOW.on : CHEATS[id];
+    c.fillStyle = id === 'close' ? '#3a2030' : on ? '#2e7d32' : '#232a38';
+    c.beginPath(); c.roundRect ? c.roundRect(28, y, W - 56, 66, 18) : c.rect(28, y, W - 56, 66); c.fill();
+    c.fillStyle = '#ffffff'; c.font = 'bold 34px system-ui, sans-serif'; c.textAlign = 'left'; c.fillText(label, 52, y + 45);
+    if (id !== 'close') { c.textAlign = 'right'; c.fillStyle = on ? '#b9f6ca' : '#8fa3c0'; c.font = 'bold 28px system-ui, sans-serif'; c.fillText(on ? 'ON' : 'OFF', W - 52, y + 44); }
+  });
+  TABLET.tex.needsUpdate = true;
+}
+function toggleTablet(force) {
+  if (!myRole()) { TABLET.open = false; return; }
+  TABLET.open = force ?? !TABLET.open;
+  TABLET.mesh.visible = TABLET.open;
+  if (TABLET.open) drawTablet();
+  hudFlash(TABLET.open ? 'Mod menu abierto' : 'Mod menu cerrado');
+}
+function pressTablet(i) {
+  const id = TABLET_ITEMS[i]?.[0];
+  if (!id || elapsed < TABLET.cool) return;
+  TABLET.cool = elapsed + 0.35; pcClick(); haptic(1, 0.3, 25);
+  if (id === 'close') return toggleTablet(false);
+  if (id === 'rainbow') { modAction('rainbow', RAINBOW.on ? 'off' : 'on'); return; }
+  CHEATS[id] = !CHEATS[id];
+  if (id === 'lowGrav' && CHEATS.lowGrav) CHEATS.highGrav = false; // son opuestas
+  if (id === 'highGrav' && CHEATS.highGrav) CHEATS.lowGrav = false;
+  if (id === 'fly' && CHEATS.fly) loco.vel.set(0, 0, 0);
+  hudFlash(`${TABLET_ITEMS[i][1]}: ${CHEATS[id] ? 'ON' : 'OFF'}`);
+  drawTablet();
+}
+window.addEventListener('keydown', e => { if (e.code === 'KeyX' && document.activeElement?.tagName !== 'INPUT') toggleTablet(); });
+const _tabTip = new THREE.Vector3(), _tabQ = new THREE.Quaternion(), _tabOff = new THREE.Vector3();
+function updateModTablet() {
+  if (!myRole()) { if (TABLET.open) toggleTablet(false); Object.keys(CHEATS).forEach(k => { CHEATS[k] = false; }); return; }
+  const xb = inputSourceForHand[0]?.gamepad?.buttons?.[4]?.pressed || false;
+  if (xb && !TABLET.xWas) toggleTablet();
+  TABLET.xWas = xb;
+  if (!TABLET.open) return;
+  if (renderer.xr.isPresenting && myGorilla) {
+    // sobre tu mano izquierda, mirando hacia ti
+    _tabOff.set(0, 0.17, 0.02).applyQuaternion(camera.quaternion);
+    TABLET.mesh.position.copy(handShown[0]).add(_tabOff);
+    TABLET.mesh.lookAt(_hw.copy(rig.position).add(headL));
+    // toca con la punta del índice derecho
+    myGorilla.handRigs[1].fingers[0].tip.getWorldPosition(_tabTip);
+    TABLET.mesh.worldToLocal(_tabTip);
+    if (Math.abs(_tabTip.z) < 0.02 && Math.abs(_tabTip.x) < 0.08) {
+      const v = 1 - (_tabTip.y / 0.225 + 0.5);              // 0 arriba, 1 abajo
+      const i = Math.floor((v * 720 - 92) / 78);
+      if (i >= 0 && i < TABLET_ITEMS.length && ((v * 720 - 92) % 78) < 66) pressTablet(i);
+    }
+  } else {
+    // escritorio: delante de la cámara
+    _tabOff.set(0.12, 0, -0.38).applyQuaternion(camera.quaternion);
+    TABLET.mesh.position.copy(rig.position).add(headL).add(_tabOff);
+    TABLET.mesh.quaternion.copy(camera.quaternion);
+  }
+}
+function desktopTabletClick() {
+  if (!TABLET.open) return false;
+  _ray.setFromCamera(_center, camera);
+  const hit = _ray.intersectObject(TABLET.mesh, false)[0];
+  if (!hit || !hit.uv) return false;
+  const v = 1 - hit.uv.y, i = Math.floor((v * 720 - 92) / 78);
+  if (i >= 0 && i < TABLET_ITEMS.length) pressTablet(i);
+  return true;
+}
+// Volar: gatillo derecho = volar hacia donde apunta tu mano derecha (escritorio: Espacio sube, WASD)
+const _flyDir = new THREE.Vector3();
+function flyMove(dt) {
+  loco.vel.multiplyScalar(Math.exp(-2.5 * dt)); // freno en el aire
+  if (renderer.xr.isPresenting) {
+    if (fingerTarget[3] > 0.5) { _flyDir.set(0, 0, -1).applyQuaternion(handQuat[1]); loco.vel.addScaledVector(_flyDir, 9 * dt); }
+  } else if (keys.Space) loco.vel.y += 8 * dt;
+  else if (keys.ShiftLeft) loco.vel.y -= 8 * dt;
+  if (loco.vel.length() > 4) loco.vel.setLength(4);
+}
+
+// ---------- Mapa arcoíris (lo activa un mod para todos) ----------
+const RAINBOW = { on: false, saved: null };
+function setRainbow(on) {
+  RAINBOW.on = on;
+  if (!on && RAINBOW.saved) { RAINBOW.saved.forEach(([m, hex]) => m.color.setHex(hex)); RAINBOW.saved = null; setMap(currentMap); }
+  hudFlash(on ? '🌈 ¡Mapa arcoíris!' : 'Mapa normal');
+  if (TABLET.open) drawTablet();
+}
+function updateRainbow() {
+  if (!RAINBOW.on) return;
+  const mats = [floor.material, ...parkObjects.filter(o => o.isMesh && o !== floor).map(o => o.material), INF.walls.material, INF.floor.material, INF.ceil.material, LOBBY.group.children[0]?.material].filter(Boolean);
+  if (!RAINBOW.saved) RAINBOW.saved = mats.map(m => [m, m.color.getHex()]);
+  const t = elapsed * 0.25;
+  mats.forEach((m, i) => m.color.setHSL((t + i * 0.13) % 1, 0.85, 0.6));
+  scene.background.setHSL((t + 0.5) % 1, 0.7, 0.75); scene.fog.color.copy(scene.background);
+}
 
 /* ============================================================================
    ECONOMÍA: monedas diarias, skins, pase de juego y monedas escondidas
@@ -2873,6 +3000,8 @@ function loop() {
   detectHits();
   updateMonsterMode();
   updateModTools();
+  updateModTablet();
+  updateRainbow();
   if (elapsed > modPanelNext) { modPanelNext = elapsed + 1; renderModPanel(); }
 
   // 6) Efectos
