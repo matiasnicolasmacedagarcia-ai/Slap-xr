@@ -103,7 +103,7 @@
 <body>
 
 <div id="ui">
-  <h1>SLAP TAG <span>XR</span> <small style="font-size:11px;color:#8a93a3">v61</small></h1>
+  <h1>SLAP TAG <span>XR</span> <small style="font-size:11px;color:#8a93a3">v62</small></h1>
   <input id="nameInput" placeholder="Tu nombre" maxlength="16" autocomplete="off" style="text-transform:none">
   <input id="roomInput" placeholder="Código de sala (ej. mono42)" maxlength="20" autocomplete="off">
   <div class="row">
@@ -859,6 +859,8 @@ const SKINS = [
   { id: 'pinguino', name: 'Pingüino', pass: true, fur: 0x1c1c22, face: 0xffffff, ears: 'none', beak: 0xffa000, belly: 0xffffff },
   { id: 'lobo',     name: 'Lobo',     pass: true, fur: 0x7c8590, face: 0xd8dde3, ears: 'cat', nose: 0x1a1a1a },
   { id: 'dragon',   name: 'Dragón',   pass: true, fur: 0x2e9e5b, face: 0xbfe8a0, ears: 'horns', belly: 0xf3d36b },
+  { id: 'erizo',    name: 'Erizo',    price: 200, fur: 0x9a7552, face: 0xeedcbc, ears: 'round', earColor: 0xc9a27a, nose: 0x1a1a1a, spikes: 0x4a3323 },
+  { id: 'rabioso',  name: 'Monito rabioso', price: 250, fur: 0x5f5a52, face: 0xb9a48a, ears: 'round', rabid: true },
 ];
 const skinOf = (id) => SKINS.find(s => s.id === id) || SKINS[0];
 const CONE = new THREE.ConeGeometry(1, 1, 6);
@@ -930,6 +932,39 @@ function buildGorilla(color, skinId = 'gorila', cos = null) {
     part(P, G_BLACK, 0.018, 0.02, 0.01, -0.06, 0.15, -0.078), part(P, G_BLACK, 0.018, 0.02, 0.01, 0.06, 0.15, -0.078));
   if (skin.beak) head.add(part(CONE, own(stdMat(skin.beak)), 0.024, 0.055, 0.02, 0, -0.045, -0.15, -Math.PI / 2));
   if (skin.belly) body.add(part(P, own(stdMat(skin.belly)), 0.065, 0.1, 0.04, 0, -0.27, -0.035));
+  if (skin.spikes) { // erizo: muchos picos en la espalda y atrás de la cabeza
+    const spM = own(new THREE.MeshStandardMaterial({ color: skin.spikes, roughness: 0.8, flatShading: true }));
+    const tipM = own(stdMat(0xe8dcc8));
+    const addSpikes = (grp, cx, cy, cz, rx, ry, rz, n, minZ, len) => {
+      for (let i = 0; i < n * 3; i++) { // puntos repartidos en una esfera; solo los de atrás
+        const y = 1 - (i + 0.5) / (n * 3) * 2, rr = Math.sqrt(1 - y * y), a = i * 2.39996;
+        const d = new THREE.Vector3(Math.cos(a) * rr, y, Math.sin(a) * rr);
+        if (d.z < minZ || d.y < -0.55) continue;
+        d.z += 0.35; d.normalize(); // inclinados hacia atrás
+        const sp = new THREE.Mesh(CONE, spM); sp.scale.set(0.012, len, 0.012);
+        sp.quaternion.setFromUnitVectors(UP, d);
+        sp.position.set(cx + d.x * rx, cy + d.y * ry, cz + d.z * rz).addScaledVector(d, len * 0.35);
+        const tip = new THREE.Mesh(CONE, tipM); tip.scale.set(0.005, len * 0.3, 0.005); tip.quaternion.copy(sp.quaternion);
+        tip.position.copy(sp.position).addScaledVector(d, len * 0.42);
+        grp.add(sp, tip);
+      }
+    };
+    addSpikes(head, 0, 0.03, 0.02, 0.14, 0.135, 0.13, 26, 0.05, 0.06);
+    addSpikes(body, 0, -0.255, 0.02, 0.085, 0.13, 0.075, 18, 0.25, 0.055);
+  }
+  if (skin.rabid) { // monito rabioso: cejas enojadas, ojos rojos, dientes, espuma y pelo alborotado
+    eyeMat.color.setHex(0xffd3c9); eyeMat.emissive = new THREE.Color(0x330000);
+    const red = own(new THREE.MeshStandardMaterial({ color: 0xff1a1a, emissive: 0x880000, emissiveIntensity: 1 }));
+    head.add(part(P, red, 0.014, 0.014, 0.008, -0.048, 0.035, -0.132), part(P, red, 0.014, 0.014, 0.008, 0.056, 0.035, -0.132));
+    head.add(part(P, G_BLACK, 0.05, 0.009, 0.012, -0.055, 0.095, -0.115, 0, 0, -0.45), part(P, G_BLACK, 0.05, 0.009, 0.012, 0.055, 0.095, -0.115, 0, 0, 0.45)); // cejas
+    const teeth = own(stdMat(0xf4f0e0));
+    for (let k = -2; k <= 2; k++) head.add(part(CONE, teeth, 0.006, 0.014, 0.006, k * 0.011, -0.06, -0.133, Math.PI));
+    const foam = own(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.4, transparent: true, opacity: 0.9 }));
+    for (const [x, y, r] of [[-0.03, -0.083, 0.012], [0.0, -0.088, 0.015], [0.028, -0.082, 0.011], [0.042, -0.095, 0.008], [-0.012, -0.1, 0.009]]) head.add(part(P, foam, r, r, r, x, y, -0.126)); // espuma
+    const furD = own(stdMat(0x3f3b35));
+    for (let i = 0; i < 9; i++) { const a = -1.2 + i * 0.3; head.add(part(CONE, furD, 0.018, 0.06, 0.018, Math.sin(a) * 0.12, 0.14 + Math.cos(a) * 0.03, 0.03 + (i % 2) * 0.03, (i % 2 ? 0.3 : -0.2), 0, -a * 0.6)); } // pelo alborotado
+    for (const sx of [-1, 1]) body.add(part(CONE, furD, 0.02, 0.05, 0.02, sx * 0.09, -0.15, 0.04, 0, 0, sx * -0.9));
+  }
   if (skin.stripes) { const sm = own(stdMat(0x1a1208)); for (const y of [-0.19, -0.31]) body.add(part(P, sm, 0.093, 0.012, 0.083, 0, y, 0.02));
     head.add(part(P, sm, 0.152, 0.013, 0.142, 0, 0.11, 0.02)); }
   const armFur = skin.armColor ? own(stdMat(skin.armColor)) : fur;
@@ -2207,7 +2242,7 @@ function drawHUD() {
   if (elapsed < hudNext) return;
   hudNext = elapsed + 0.15;
   const players = 1 + [...remotes.keys()].filter(k => k !== 'dummy').length;
-  const l0 = `v61 · ${roleIcon(myRole())}${ID.name} · 🪙${coinText()} · `;
+  const l0 = `v62 · ${roleIcon(myRole())}${ID.name} · 🪙${coinText()} · `;
   const l1 = l0 + (roomCode ? `Sala: ${roomCode}  ·  Jugadores: ${players}` : 'Sin sala (modo solo)');
   let l2 = `Vel: ${loco.vel.length().toFixed(1)} m/s  ${loco.touching[0] || loco.touching[1] ? '· agarrado' : ''}`;
   if (GAME.active) {
@@ -2405,7 +2440,7 @@ ui.create.addEventListener('click', createRoom);
 /* ---------- Auto-actualización ----------
    GitHub Pages y el navegador del Quest guardan versiones viejas de la página.
    Al abrir (y cada minuto fuera de VR) revisamos si hay una versión más nueva y recargamos. */
-const MY_VERSION = 61;
+const MY_VERSION = 62;
 async function checkUpdate() {
   if (renderer.xr.isPresenting) return;
   try {
@@ -4259,7 +4294,7 @@ CITY.group.visible = false; scene.add(CITY.group);
   mzSign.position.set(0, MZ + 4.6, Z0 + 0.3); B.add(mzSign);
   // skins en la pared del fondo, arriba
   SKINS.forEach((sk, i) => {
-    const x = -16.5 + i * 3.0, z = Z0 + 0.75, y0 = MZ;
+    const x = -(SKINS.length - 1) * 1.5 + i * 3.0, z = Z0 + 0.75, y0 = MZ;
     B.box(1.2, 0.5, 0.9, x, y0 + 0.25, z + 0.3, pillarM, true);
     const frame = new THREE.Mesh(new THREE.BoxGeometry(1.25, 1.25, 0.08), trimM); frame.position.set(x, y0 + 1.3, Z0 + 0.25); B.add(frame);
     const poster = keep(new THREE.Mesh(new THREE.PlaneGeometry(1.1, 1.1), new THREE.MeshBasicMaterial({ color: 0xffffff }))); poster.position.set(x, y0 + 1.3, Z0 + 0.3); B.add(poster);
