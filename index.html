@@ -103,7 +103,7 @@
 <body>
 
 <div id="ui">
-  <h1>SLAP TAG <span>XR</span> <small style="font-size:11px;color:#8a93a3">v56</small></h1>
+  <h1>SLAP TAG <span>XR</span> <small style="font-size:11px;color:#8a93a3">v57</small></h1>
   <input id="nameInput" placeholder="Tu nombre" maxlength="16" autocomplete="off" style="text-transform:none">
   <input id="roomInput" placeholder="Código de sala (ej. mono42)" maxlength="20" autocomplete="off">
   <div class="row">
@@ -343,6 +343,18 @@ async function toggleXR() {
 xrBtn.addEventListener('click', toggleXR);
 navigator.xr?.addEventListener?.('devicechange', setupXRButton); // visor conectado/desconectado
 setupXRButton();
+// Como app instalada (Quest): entrar a VR solito al abrir, sin picar el botón
+const IS_APP = (window.matchMedia?.('(display-mode: standalone)').matches) || document.referrer.startsWith('android-app://');
+navigator.xr?.addEventListener?.('sessiongranted', () => { if (!xrSession) toggleXR(); });
+if (IS_APP) {
+  let tries = 0;
+  const autoEnter = async () => {
+    if (xrSession || tries++ > 20) return;
+    try { if (await navigator.xr?.isSessionSupported('immersive-vr')) { await toggleXR(); if (xrSession) return; } } catch (_) {}
+    setTimeout(autoEnter, 500);
+  };
+  setTimeout(autoEnter, 300);
+}
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x9cc9ef);
@@ -1902,7 +1914,7 @@ function drawHUD() {
   if (elapsed < hudNext) return;
   hudNext = elapsed + 0.15;
   const players = 1 + [...remotes.keys()].filter(k => k !== 'dummy').length;
-  const l0 = `v56 · ${roleIcon(myRole())}${ID.name} · 🪙${coinText()} · `;
+  const l0 = `v57 · ${roleIcon(myRole())}${ID.name} · 🪙${coinText()} · `;
   const l1 = l0 + (roomCode ? `Sala: ${roomCode}  ·  Jugadores: ${players}` : 'Sin sala (modo solo)');
   let l2 = `Vel: ${loco.vel.length().toFixed(1)} m/s  ${loco.touching[0] || loco.touching[1] ? '· agarrado' : ''}`;
   if (GAME.active) {
@@ -2100,7 +2112,7 @@ ui.create.addEventListener('click', createRoom);
 /* ---------- Auto-actualización ----------
    GitHub Pages y el navegador del Quest guardan versiones viejas de la página.
    Al abrir (y cada minuto fuera de VR) revisamos si hay una versión más nueva y recargamos. */
-const MY_VERSION = 56;
+const MY_VERSION = 57;
 async function checkUpdate() {
   if (renderer.xr.isPresenting) return;
   try {
