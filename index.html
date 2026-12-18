@@ -103,7 +103,7 @@
 <body>
 
 <div id="ui">
-  <h1>SLAP TAG <span>XR</span> <small style="font-size:11px;color:#8a93a3">v67</small></h1>
+  <h1>SLAP TAG <span>XR</span> <small style="font-size:11px;color:#8a93a3">v68</small></h1>
   <input id="nameInput" placeholder="Tu nombre" maxlength="16" autocomplete="off" style="text-transform:none">
   <input id="roomInput" placeholder="Código de sala (ej. mono42)" maxlength="20" autocomplete="off">
   <div class="row">
@@ -203,7 +203,7 @@ const CONFIG = {
   videoFps: 24,
   videoMaxSeconds: 180,
   musicVolume: 0.55,            // volumen de la música del bosque
-  musicBpm: 132,                // velocidad de la música (rápida y alegre)
+  musicBpm: 116,                // velocidad de la música (relajada, con swing)
   hauntCodes: { sabana: 'sabana', estatico: 'estatico' }, // código de sala → fantasma (puedes cambiar los códigos aquí)
   screamers: true,              // sustos con cara y grito en las salas embrujadas
   screamerVolume: 0.7,
@@ -2252,7 +2252,7 @@ function drawHUD() {
   if (elapsed < hudNext) return;
   hudNext = elapsed + 0.15;
   const players = 1 + [...remotes.keys()].filter(k => k !== 'dummy').length;
-  const l0 = `v67 · ${roleIcon(myRole())}${ID.name} · 🪙${coinText()} · `;
+  const l0 = `v68 · ${roleIcon(myRole())}${ID.name} · 🪙${coinText()} · `;
   const l1 = l0 + (roomCode ? `Sala: ${roomCode}  ·  Jugadores: ${players}` : 'Sin sala (modo solo)');
   let l2 = `Vel: ${loco.vel.length().toFixed(1)} m/s  ${loco.touching[0] || loco.touching[1] ? '· agarrado' : ''}`;
   if (GAME.active) {
@@ -2450,7 +2450,7 @@ ui.create.addEventListener('click', createRoom);
 /* ---------- Auto-actualización ----------
    GitHub Pages y el navegador del Quest guardan versiones viejas de la página.
    Al abrir (y cada minuto fuera de VR) revisamos si hay una versión más nueva y recargamos. */
-const MY_VERSION = 67;
+const MY_VERSION = 68;
 async function checkUpdate() {
   if (renderer.xr.isPresenting) return;
   try {
@@ -3758,63 +3758,63 @@ function updateBots(dt) {
    ========================================================================== */
 const MUSIC = { on: true, out: null, next: 0, step: 0, birdNext: 0, playing: false };
 try { const v = localStorage.getItem('slaptag-music'); if (v === '0') MUSIC.on = false; } catch (_) {}
-// estilo "juego de fiesta": mayor, saltarín, con swing. Melodía 100% original (motivo + respuesta).
-const PENTA = [0, 2, 4, 7, 9];
-const CHORDS = [[0, 4, 7], [5, 9, 12], [7, 11, 14], [0, 4, 7], [9, 12, 16], [2, 5, 9], [7, 11, 14], [0, 4, 7]]; // C F G C Am Dm G C
+// estilo menú de consola: relajado y jazzero (acordes con 7as, piano eléctrico, bajo que camina, escobillas).
+// Todo original: la progresión y la melodía las genera este código.
+const CHORDS = [ // [raíz, notas del acorde] en semitonos desde Do
+  [0, [4, 7, 11, 14]], [9, [12, 16, 19, 23]], [2, [5, 9, 12, 16]], [7, [11, 14, 17, 21]],   // Cmaj9 Am9 Dm9 G13
+  [4, [7, 11, 14, 17]], [9, [13, 16, 19, 22]], [2, [5, 9, 12, 16]], [7, [11, 14, 17, 20]],  // Em7 A7 Dm9 G7(b9)
+];
 const mHz = (semi) => 261.63 * Math.pow(2, semi / 12);
-const MELODY = (() => { // 8 compases × 8 corcheas: pregunta (1-2), variación (3-4), pregunta (5-6), final (7-8)
-  let seed = 7; const r = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
-  const motif = []; let deg = 4;
-  for (let i = 0; i < 16; i++) { // motivo de 2 compases
-    const rest = (i === 7 || i === 15 || (i % 4 === 3 && r() < 0.5));
-    if (rest) { motif.push(null); continue; }
-    deg = Math.max(2, Math.min(9, deg + [-2, -1, 1, 1, 2, 3, -3][Math.floor(r() * 7)]));
-    motif.push(deg);
-  }
-  const toSemi = (d) => PENTA[d % 5] + 12 * Math.floor(d / 5) + 12;
-  const out = [];
-  for (let part = 0; part < 4; part++) for (let i = 0; i < 16; i++) {
-    let d = motif[i];
-    if (d == null) { out.push(null); continue; }
-    if (part === 1) d = Math.min(10, d + 1);                     // la variación sube
-    if (part === 3 && i >= 8) d = [7, 6, 5, 5, 5, 5, 5, 5][i - 8]; // termina en Do
-    out.push(toSemi(d));
+const SCALE = [0, 2, 4, 5, 7, 9, 11];
+const MELODY = (() => { // 8 compases × 8 corcheas, frases de 2 compases con pausas
+  let seed = 2024; const r = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  const rhythm = [1, 0, 1, 1, 0, 1, 0, 0, 0, 1, 1, 0, 1, 0, 0, 0]; // patrón juguetón (se repite y cambia)
+  const out = []; let deg = 9;
+  for (let i = 0; i < 64; i++) {
+    const phrase = Math.floor(i / 16), k = i % 16;
+    const on = phrase === 3 ? (k < 9 ? rhythm[k] : k === 9 ? 1 : 0) : (phrase === 1 ? rhythm[(k + 2) % 16] : rhythm[k]);
+    if (!on) { out.push(null); continue; }
+    const ch = CHORDS[Math.floor(i / 8)];
+    if (k === 0 || r() < 0.4) { const tones = ch[1].map(n => n % 12); const pick = tones[Math.floor(r() * tones.length)];
+      deg = SCALE.indexOf(pick) >= 0 ? SCALE.indexOf(pick) + 7 : deg; }            // cae en una nota del acorde
+    else deg = Math.max(5, Math.min(13, deg + [-1, 1, 1, 2, -2][Math.floor(r() * 5)]));
+    let semi = SCALE[deg % 7] + 12 * Math.floor(deg / 7);
+    if (phrase === 3 && k === 9) semi = 24;                                           // termina en Do
+    out.push({ semi: semi + 12, grace: r() < 0.15 });                               // a veces una notita de adorno
   }
   return out; })();
-const COUNTER = [null, null, 16, null, 19, null, 21, 19, null, null, 16, null, 14, null, 12, null]; // flautita (2 compases), suena en la 2a mitad
-function mTone(t, f, dur, type, vol, attack = 0.005) {
+function mTone(t, f, dur, type, vol, attack = 0.005, dest) {
   const o = actx.createOscillator(), g = actx.createGain();
   o.type = type; o.frequency.setValueAtTime(f, t);
   g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + attack); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  o.connect(g).connect(MUSIC.out); o.start(t); o.stop(t + dur + 0.05);
+  o.connect(g).connect(dest || MUSIC.out); o.start(t); o.stop(t + dur + 0.05);
 }
-function xylo(t, f, vol) { mTone(t, f, 0.28, 'sine', vol); mTone(t, f * 3.99, 0.07, 'sine', vol * 0.35); mTone(t, f * 2, 0.15, 'triangle', vol * 0.25); } // xilófono brillante
-function pluck(t, f, vol) { mTone(t, f, 0.16, 'triangle', vol, 0.003); mTone(t, f * 2, 0.06, 'square', vol * 0.08, 0.002); } // bajo punteado
-function flute(t, f, dur, vol) { // flautita con vibrato
-  const o = actx.createOscillator(), lfo = actx.createOscillator(), lg = actx.createGain(), g = actx.createGain();
-  o.type = 'sine'; o.frequency.setValueAtTime(f, t); lfo.frequency.value = 6; lg.gain.value = f * 0.012; lfo.connect(lg).connect(o.frequency);
-  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.04); g.gain.setValueAtTime(vol, t + dur * 0.7); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  o.connect(g).connect(MUSIC.out); o.start(t); lfo.start(t); o.stop(t + dur + 0.05); lfo.stop(t + dur + 0.05);
-}
+function ePiano(t, f, dur, vol) { mTone(t, f, dur, 'sine', vol, 0.006); mTone(t, f * 2, dur * 0.35, 'sine', vol * 0.25, 0.003); mTone(t, f * 7.1, 0.05, 'sine', vol * 0.06, 0.002); } // piano eléctrico suave
+function celesta(t, f, vol) { mTone(t, f, 0.45, 'sine', vol, 0.004); mTone(t, f * 2, 0.25, 'sine', vol * 0.3, 0.003); mTone(t, f * 3, 0.1, 'triangle', vol * 0.12, 0.002); } // melodía tipo cajita
+function bass(t, f, dur, vol) { mTone(t, f, dur, 'triangle', vol, 0.01); mTone(t, f, dur * 0.4, 'sine', vol * 0.6, 0.005); }
 function noiseHit(t, dur, freq, vol, type = 'highpass') {
   const len = Math.floor(actx.sampleRate * dur), b = actx.createBuffer(1, len, actx.sampleRate), d = b.getChannelData(0);
-  for (let k = 0; k < len; k++) d[k] = (Math.random() * 2 - 1) * Math.pow(1 - k / len, 2);
+  for (let k = 0; k < len; k++) d[k] = (Math.random() * 2 - 1) * Math.pow(1 - k / len, 1.5);
   const src = actx.createBufferSource(); src.buffer = b; const f = actx.createBiquadFilter(); f.type = type; f.frequency.value = freq;
   const g = actx.createGain(); g.gain.value = vol; src.connect(f).connect(g).connect(MUSIC.out); src.start(t);
 }
 function bird(t) {
-  const n = 2 + Math.floor(Math.random() * 2), base = 2400 + Math.random() * 1600;
+  const n = 2 + Math.floor(Math.random() * 2), base = 2600 + Math.random() * 1400;
   for (let i = 0; i < n; i++) {
     const o = actx.createOscillator(), g = actx.createGain(), tt = t + i * 0.13;
     o.type = 'sine'; o.frequency.setValueAtTime(base, tt); o.frequency.exponentialRampToValueAtTime(base * (1.3 + Math.random() * 0.4), tt + 0.08);
-    g.gain.setValueAtTime(0.0001, tt); g.gain.exponentialRampToValueAtTime(0.04, tt + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, tt + 0.1);
+    g.gain.setValueAtTime(0.0001, tt); g.gain.exponentialRampToValueAtTime(0.025, tt + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, tt + 0.1);
     o.connect(g).connect(MUSIC.out); o.start(tt); o.stop(tt + 0.12);
   }
 }
 function updateMusic() {
   const want = MUSIC.on && CONFIG.sound && currentMap === 'park' && !NULLM.on && !HAUNT.kind && !(BOTS.on && BOT_MODES[BOTS.mode].id === 'dance');
   if (!actx) return;
-  if (!MUSIC.out) { MUSIC.out = actx.createGain(); MUSIC.out.gain.value = 0; MUSIC.out.connect(actx.destination); }
+  if (!MUSIC.out) {
+    MUSIC.out = actx.createGain(); MUSIC.out.gain.value = 0;
+    const warm = actx.createBiquadFilter(); warm.type = 'lowpass'; warm.frequency.value = 6500; // sonido cálido
+    MUSIC.out.connect(warm).connect(actx.destination);
+  }
   const now = actx.currentTime;
   if (want !== MUSIC.playing) {
     MUSIC.playing = want;
@@ -3824,19 +3824,24 @@ function updateMusic() {
   }
   if (!MUSIC.playing) return;
   const beat = 60 / CONFIG.musicBpm, eighth = beat / 2;
-  while (MUSIC.next < now + 0.25) {
-    const i = MUSIC.step % 64, bar = Math.floor(i / 8), ch = CHORDS[bar], onBeat = i % 2 === 0;
-    const t = MUSIC.next + (onBeat ? 0 : eighth * 0.18); // swing: la corchea de atrás llega un poquito tarde
-    const m = MELODY[i]; if (m != null) xylo(t, mHz(m), 0.085);
-    if (MUSIC.step % 128 >= 64) { const c = COUNTER[i % 16]; if (c != null) flute(t, mHz(c), eighth * 1.6, 0.035); }
-    if (onBeat) { const b4 = (i % 8) / 2; pluck(t, mHz((b4 % 2 ? ch[0] + 7 : ch[0]) - 24), 0.16); } // bajo: raíz, quinta, raíz, quinta
-    if (i % 8 === 2 || i % 8 === 6) { mTone(t, mHz(ch[1] - 12), 0.12, 'square', 0.018, 0.002); mTone(t, mHz(ch[2] - 12), 0.12, 'square', 0.018, 0.002); } // acordes cortitos
-    if (i % 4 === 2) noiseHit(t, 0.09, 1800, 0.12, 'bandpass'); // palmada en 2 y 4
-    if (i % 8 === 0) mTone(t, 120, 0.12, 'sine', 0.18, 0.002);  // bombito
-    noiseHit(t, onBeat ? 0.035 : 0.02, 8000, onBeat ? 0.035 : 0.022); // platillo
+  while (MUSIC.next < now + 0.3) {
+    const i = MUSIC.step % 64, bar = Math.floor(i / 8), [root, tones] = CHORDS[bar], nextRoot = CHORDS[(bar + 1) % 8][0];
+    const onBeat = i % 2 === 0, t = MUSIC.next + (onBeat ? 0 : eighth * 0.33); // swing de jazz
+    const m = MELODY[i];
+    if (m) { if (m.grace) celesta(t - 0.05, mHz(m.semi - 1), 0.03); celesta(t, mHz(m.semi), 0.07); }
+    // piano eléctrico: acorde en el "y" del 2 y del 4 (contratiempo relajado)
+    if (i % 8 === 3 || i % 8 === 7) for (const n of tones) ePiano(t, mHz(n - 12), beat * 0.9, 0.022);
+    if (i % 8 === 0) for (const n of tones) ePiano(t, mHz(n - 12), beat * 1.6, 0.016);
+    // bajo que camina: raíz, nota del acorde, quinta, y una nota que se acerca al siguiente acorde
+    if (onBeat) { const q = (i % 8) / 2; const walk = [root, root + 4 - (tones[0] - root === 3 ? 1 : 0), root + 7, nextRoot + (nextRoot > root ? -1 : 1)][q];
+      bass(t, mHz(walk - 24), beat * 0.85, 0.13); }
+    // escobillas y aro de tambor
+    noiseHit(t, onBeat ? 0.12 : 0.06, 5000, onBeat ? 0.025 : 0.015, 'bandpass');
+    if (i % 4 === 2) noiseHit(t, 0.05, 2500, 0.06, 'bandpass');
+    if (i % 8 === 0) mTone(t, 90, 0.18, 'sine', 0.09, 0.003);
     MUSIC.step++; MUSIC.next += eighth;
   }
-  if (now > MUSIC.birdNext) { MUSIC.birdNext = now + 4 + Math.random() * 7; bird(now + 0.05); }
+  if (now > MUSIC.birdNext) { MUSIC.birdNext = now + 6 + Math.random() * 8; bird(now + 0.05); }
 }
 function toggleMusic() {
   MUSIC.on = !MUSIC.on; try { localStorage.setItem('slaptag-music', MUSIC.on ? '1' : '0'); } catch (_) {}
