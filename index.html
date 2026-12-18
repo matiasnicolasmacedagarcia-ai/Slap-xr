@@ -103,7 +103,7 @@
 <body>
 
 <div id="ui">
-  <h1>SLAP TAG <span>XR</span> <small style="font-size:11px;color:#8a93a3">v74</small></h1>
+  <h1>SLAP TAG <span>XR</span> <small style="font-size:11px;color:#8a93a3">v75</small></h1>
   <input id="nameInput" placeholder="Tu nombre" maxlength="16" autocomplete="off" style="text-transform:none">
   <input id="roomInput" placeholder="Código de sala (ej. mono42)" maxlength="20" autocomplete="off">
   <div class="row">
@@ -2253,7 +2253,7 @@ function drawHUD() {
   if (elapsed < hudNext) return;
   hudNext = elapsed + 0.15;
   const players = 1 + [...remotes.keys()].filter(k => k !== 'dummy').length;
-  const l0 = `v74 · ${roleIcon(myRole())}${ID.name} · 🪙${coinText()} · `;
+  const l0 = `v75 · ${roleIcon(myRole())}${ID.name} · 🪙${coinText()} · `;
   const l1 = l0 + (roomCode ? `Sala: ${roomCode}  ·  Jugadores: ${players}` : 'Sin sala (modo solo)');
   let l2 = `Vel: ${loco.vel.length().toFixed(1)} m/s  ${loco.touching[0] || loco.touching[1] ? '· agarrado' : ''}`;
   if (GAME.active) {
@@ -2451,7 +2451,7 @@ ui.create.addEventListener('click', createRoom);
 /* ---------- Auto-actualización ----------
    GitHub Pages y el navegador del Quest guardan versiones viejas de la página.
    Al abrir (y cada minuto fuera de VR) revisamos si hay una versión más nueva y recargamos. */
-const MY_VERSION = 74;
+const MY_VERSION = 75;
 async function checkUpdate() {
   if (renderer.xr.isPresenting) return;
   try {
@@ -2998,6 +2998,7 @@ function desktopWardClick() {
   return true;
 }
 window.addEventListener('keydown', e => { if (e.code === 'KeyO' && document.activeElement?.tagName !== 'INPUT') toggleWardrobe(); });
+window.addEventListener('keydown', e => { if (e.code === 'KeyN' && BOTS.on && document.activeElement?.tagName !== 'INPUT') nextBotMode(); });
 
 /* ---------- Texto en el cielo (lo pone un mod para todos) ---------- */
 const SKY = { text: '', by: '', cv: document.createElement('canvas'), yaw: 0 };
@@ -3572,11 +3573,14 @@ try { const hm = location.hash.match(/#embrujo=(\w+)/); if (hm) FORCE_HAUNT = hm
 
 /* ============================================================================
    BOTS: monos que se mueven solos + MECHA-7 (robot gigante)
-   Mod menu, página 2: "🤖 Bots" los prende; "🕺 Modo" cambia entre caminar, orbitar y bailar.
+   Mod menu, página 2: "🤖 Bots" los prende; "🕺 Modo" (o un toque rápido al grip IZQUIERDO, o tecla N) cambia entre
+   caminar, orbitar, bailar, armar mecha (23 bots: piernas → torso → brazos, cabeza esfera) y copiarte (espejo).
    Solo los ves tú (no se mandan por la red).
    ========================================================================== */
-const BOTS = { on: false, mode: 0, list: [], mecha: null, beatNext: 0, beatN: 0 };
-const BOT_MODES = [{ id: 'walk', name: 'Caminar' }, { id: 'orbit', name: 'Orbitar' }, { id: 'dance', name: 'Bailar' }];
+const BOTS = { on: false, mode: 0, list: [], mecha: null, beatNext: 0, beatN: 0, gDown: -1, gBlock: false, asmT0: 0, asmDone: false, head: null, mpos: new THREE.Vector3(), myaw: 0, copyYaw: null };
+const BOT_MODES = [{ id: 'walk', name: 'Caminar' }, { id: 'orbit', name: 'Orbitar' }, { id: 'dance', name: 'Bailar' }, { id: 'mecha', name: 'Armar mecha' }, { id: 'copy', name: 'Copiarte' }];
+const MECHA_SP = 0.58; // separación entre bots del mecha
+const MECHA_BOTS = 23; // 4 + 4 piernas, 5 torso, 5 + 5 brazos (la cabeza es una esfera)
 const BOT_LOOKS = [
   { skin: 'gato', color: 0xf08a2c, cos: { hat: 'gorra_roja' }, name: 'Bot Mishi' },
   { skin: 'panda', color: 0xffffff, cos: { glasses: 'sol' }, name: 'Bot Panda' },
@@ -3634,25 +3638,76 @@ function buildMecha() {
   const tag = botTag('🤖 MECHA-7', '#00e5ff'); tag.position.y = 2.75; tag.scale.set(1.0, 0.25, 1); root.add(tag);
   return { root, hips, torso, head, antTip, visorM, arms: [arm(-1), arm(1)], legs: [leg(-1), leg(1)], pos: new THREE.Vector3(), yaw: 0, phase: 0 };
 }
+function addBot(i) {
+  const L = BOT_LOOKS[i % BOT_LOOKS.length];
+  const g = buildGorilla(L.color, L.skin, L.cos);
+  scene.add(g.root, ...g.arms, ...g.hands);
+  const tag = botTag('🤖 ' + L.name + (i >= BOT_LOOKS.length ? ' ' + (i + 1) : ''), '#b9f6ca'); scene.add(tag);
+  const a = (i / Math.max(4, BOTS.list.length + 1)) * Math.PI * 2 + i * 0.37, R = 3 + (i % 3) * 0.8;
+  BOTS.list.push({ g, tag, pos: new THREE.Vector3(rig.position.x + Math.cos(a) * R, rig.position.y, rig.position.z + Math.sin(a) * R), yaw: a, turn: 0, phase: i * 1.7, style: i % 4, from: null });
+}
+function removeBot(b) { scene.remove(b.g.root, ...b.g.arms, ...b.g.hands, b.tag); b.g.mats.forEach(m => m.dispose()); }
+function setBotCount(n) {
+  while (BOTS.list.length < n) addBot(BOTS.list.length);
+  while (BOTS.list.length > n) removeBot(BOTS.list.pop());
+}
 function spawnBots() {
   despawnBots();
-  BOT_LOOKS.forEach((L, i) => {
-    const g = buildGorilla(L.color, L.skin, L.cos);
-    scene.add(g.root, ...g.arms, ...g.hands);
-    const tag = botTag('🤖 ' + L.name, '#b9f6ca'); scene.add(tag);
-    const a = (i / BOT_LOOKS.length) * Math.PI * 2;
-    BOTS.list.push({ g, tag, pos: new THREE.Vector3(rig.position.x + Math.cos(a) * 3, rig.position.y, rig.position.z + Math.sin(a) * 3), yaw: a, turn: 0, phase: i * 1.7, style: i });
-  });
+  setBotCount(BOT_MODES[BOTS.mode].id === 'mecha' ? MECHA_BOTS : BOT_LOOKS.length);
   BOTS.mecha = buildMecha(); scene.add(BOTS.mecha.root);
   BOTS.mecha.pos.set(rig.position.x, rig.position.y, rig.position.z - 5);
+  if (BOT_MODES[BOTS.mode].id === 'mecha') startMechaAssembly();
 }
 function despawnBots() {
-  for (const b of BOTS.list) { scene.remove(b.g.root, ...b.g.arms, ...b.g.hands, b.tag); b.g.mats.forEach(m => m.dispose()); }
+  for (const b of BOTS.list) removeBot(b);
   BOTS.list = [];
+  if (BOTS.head) { scene.remove(BOTS.head); BOTS.head = null; }
   if (BOTS.mecha) { scene.remove(BOTS.mecha.root); BOTS.mecha = null; }
 }
 function setBots(on) { BOTS.on = on; if (on) spawnBots(); else despawnBots(); hudFlash(on ? `🤖 Bots: ${BOT_MODES[BOTS.mode].name}` : 'Bots apagados'); }
-function nextBotMode() { BOTS.mode = (BOTS.mode + 1) % BOT_MODES.length; hudFlash(`🕺 Bots: ${BOT_MODES[BOTS.mode].name}`); }
+function nextBotMode() {
+  BOTS.mode = (BOTS.mode + 1) % BOT_MODES.length; const id = BOT_MODES[BOTS.mode].id;
+  if (BOTS.on) {
+    setBotCount(id === 'mecha' ? MECHA_BOTS : BOT_LOOKS.length);
+    if (id === 'mecha') startMechaAssembly(); else if (BOTS.head) { scene.remove(BOTS.head); BOTS.head = null; }
+    if (id === 'copy') BOTS.copyYaw = null;
+  }
+  hudFlash(`🕺 Bots: ${BOT_MODES[BOTS.mode].name}` + (id === 'mecha' ? ' (se arman uno por uno)' : id === 'copy' ? ' (te imitan como espejo)' : ''));
+}
+// ---- MECHA DE BOTS: cada bot va a su lugar (piernas → torso → brazos) y la cabeza es una esfera ----
+function buildBotHead() {
+  const g = new THREE.Group();
+  const ball = new THREE.Mesh(new THREE.SphereGeometry(0.6, 32, 24), new THREE.MeshStandardMaterial({ color: 0xeceff1, roughness: 0.35, metalness: 0.3 })); g.add(ball);
+  const band = new THREE.Mesh(new THREE.TorusGeometry(0.6, 0.05, 10, 40), new THREE.MeshStandardMaterial({ color: 0xff7a1a, roughness: 0.4 })); band.rotation.x = Math.PI / 2; g.add(band);
+  const eyeM = new THREE.MeshStandardMaterial({ color: 0x00e5ff, emissive: 0x00b8d4, emissiveIntensity: 1.6 });
+  for (const ex of [-0.2, 0.2]) { const e = new THREE.Mesh(new THREE.CircleGeometry(0.12, 24), eyeM); e.position.set(ex, 0.12, -0.585); e.rotation.y = Math.PI; g.add(e); }
+  const mouth = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.025, 8, 24, Math.PI), eyeM); mouth.position.set(0, -0.13, -0.57); mouth.rotation.set(0, Math.PI, Math.PI); g.add(mouth);
+  g.userData.eyeM = eyeM; g.scale.setScalar(0.001); return g;
+}
+function startMechaAssembly() {
+  BOTS.asmT0 = elapsed; BOTS.asmDone = false;
+  BOTS.list.forEach(b => { b.from = null; });
+  _bf.set(0, 0, -1).applyQuaternion(camera.getWorldQuaternion(_bq)); _bf.y = 0; _bf.normalize();
+  BOTS.mpos.copy(rig.position).addScaledVector(_bf, 6); BOTS.mpos.y = rig.position.y;
+  BOTS.myaw = Math.atan2(rig.position.x - BOTS.mpos.x, rig.position.z - BOTS.mpos.z) + Math.PI;
+  if (!BOTS.head) { BOTS.head = buildBotHead(); scene.add(BOTS.head); }
+}
+// lugar de cada bot dentro del mecha (x a la derecha del mecha, y arriba), según el número de bot
+function mechaSlot(i, t, out) {
+  const SP = MECHA_SP, w = t * 2.2;
+  let x, y, z = 0, part;
+  if (i < 8) { const side = i < 4 ? -1 : 1, k = i % 4; part = side < 0 ? 'legL' : 'legR'; // piernas
+    const lift = Math.max(0, Math.sin(w + (side < 0 ? 0 : Math.PI))) * 0.3;
+    x = side * 0.42; y = 0.45 + k * SP + lift * (1 - k * 0.15); z = Math.sin(w + (side < 0 ? 0 : Math.PI)) * 0.18 * (1 - k / 4); }
+  else if (i < 13) { const k = i - 8; part = 'torso'; // torso: columna de 3 + 2 hombros
+    const bob = Math.abs(Math.sin(w)) * 0.08;
+    if (k < 3) { x = 0; y = 0.45 + 4 * SP + k * SP + bob; } else { x = (k === 3 ? -1 : 1) * SP; y = 0.45 + 6 * SP + bob; } }
+  else { const side = i < 18 ? -1 : 1, k = (i - 13) % 5; part = side < 0 ? 'armL' : 'armR'; // brazos
+    const sh = 0.45 + 6 * SP + Math.abs(Math.sin(w)) * 0.08, ang = -0.45 + Math.sin(w * 0.5 + (side < 0 ? 0 : Math.PI)) * 0.35, d = (k + 1) * SP;
+    x = side * (2 * SP + Math.cos(ang) * d); y = sh + Math.sin(ang) * d; z = 0; }
+  out.set(x, y, z); return part;
+}
+
 function beatSound(n) { // ritmo original sencillo para bailar (bombo, palmas y platillo)
   if (!CONFIG.sound || !actx) return;
   const t = actx.currentTime;
@@ -3669,7 +3724,15 @@ function updateBots(dt) {
   const mode = BOT_MODES[BOTS.mode].id, t = elapsed, P = rig.position, ground = P.y;
   const beat = t * 2.2; // ~132 golpes por minuto
   if (mode === 'dance' && t > BOTS.beatNext) { BOTS.beatNext = t + 60 / 132 / 2; beatSound(BOTS.beatN++); }
+  // toque rápido al grip IZQUIERDO = cambiar modo (el derecho es de la cámara)
+  const lg = (inputSourceForHand[0]?.gamepad?.buttons?.[1]?.value || 0) > 0.6;
+  if (lg && BOTS.gDown < 0) { BOTS.gDown = elapsed; BOTS.gBlock = false; }
+  if (lg && ((SWING.on && SWING.i === 0) || (PHOTO.on && PHOTO.held && PHOTO.hand === 0))) BOTS.gBlock = true;
+  if (!lg && BOTS.gDown >= 0) { if (!BOTS.gBlock && elapsed - BOTS.gDown < 0.35) { nextBotMode(); haptic(0, 0.4, 30); } BOTS.gDown = -1; }
+  if (mode === 'mecha') { updateMechaBots(dt, t, P, ground); return; }
+  if (mode === 'copy') { updateCopyBots(dt, P, ground); return; }
   BOTS.list.forEach((b, i) => {
+    b.tag.visible = true;
     const s = 1, hh = 0.45 * s;
     if (mode === 'walk') { // camina como gorila, dando vueltas cerca de ti
       b.turn += (Math.random() - 0.5) * dt * 2.5; b.turn *= 0.98;
@@ -3710,8 +3773,80 @@ function updateBots(dt) {
     poseGorilla(b.g, _bh, _bq, [L, R], null, [0.4, 0.4, 0.4, 0.4, 0.4, 0.4]);
     b.tag.position.copy(_bh); b.tag.position.y += 0.32;
   });
-  // ---- MECHA-7 ----
+  updateMecha7(dt, mode, t, P, ground, beat);
+}
+function updateMechaBots(dt, t, P, ground) {
+  if (BOTS.mecha) BOTS.mecha.root.visible = false;
+  // el mecha se para frente a ti y te sigue despacio, caminando en su lugar
+  _bf.set(0, 0, -1).applyQuaternion(camera.getWorldQuaternion(_bq)); _bf.y = 0; _bf.normalize();
+  _bv.copy(P).addScaledVector(_bf, 6); _bv.y = ground;
+  if (BOTS.mpos.distanceTo(_bv) > 2.5) BOTS.mpos.lerp(_bv, Math.min(1, dt * 0.6));
+  BOTS.mpos.y += (ground - BOTS.mpos.y) * Math.min(1, dt * 4);
+  const wantYaw = Math.atan2(P.x - BOTS.mpos.x, P.z - BOTS.mpos.z) + Math.PI;
+  BOTS.myaw += Math.atan2(Math.sin(wantYaw - BOTS.myaw), Math.cos(wantYaw - BOTS.myaw)) * Math.min(1, dt * 1.5);
+  const fwd = _bf.set(-Math.sin(BOTS.myaw), 0, -Math.cos(BOTS.myaw)).clone(), right = new THREE.Vector3(Math.cos(BOTS.myaw), 0, -Math.sin(BOTS.myaw));
+  const q = _bq.setFromAxisAngle(UP, BOTS.myaw).clone();
+  const DELAY = 0.3, FLY = 0.9, slot = new THREE.Vector3(), world = new THREE.Vector3();
+  BOTS.list.forEach((b, i) => {
+    const part = mechaSlot(i, t, slot);
+    world.copy(BOTS.mpos).addScaledVector(right, slot.x).addScaledVector(fwd, slot.z); world.y += slot.y;
+    const st = elapsed - BOTS.asmT0 - i * DELAY;
+    const hh = 0.45;
+    let head = _bh;
+    if (st < 0) { head.copy(b.pos); head.y = ground + hh + Math.abs(Math.sin(t * 6 + i)) * 0.05; } // esperan su turno
+    else {
+      if (!b.from) { b.from = b.pos.clone(); b.from.y = ground + hh; if (i === 0 || i === 8 || i === 13) hudFlash(i === 0 ? '🦵 Armando las piernas…' : i === 8 ? '🧍 Armando el torso…' : '💪 Armando los brazos…'); }
+      const u = Math.min(1, st / FLY), e = u * u * (3 - 2 * u);
+      head.lerpVectors(b.from, world, e); head.y += Math.sin(Math.PI * u) * 1.6;
+      if (u >= 1) head.copy(world);
+      b.pos.set(head.x, head.y - hh, head.z);
+    }
+    const side = (k, up, fw) => new THREE.Vector3().copy(head).addScaledVector(right, k).addScaledVector(fwd, fw).add(_bv.set(0, up, 0));
+    let L, R;
+    if (part === 'armL' || part === 'armR') { L = side(-0.3, 0, 0.02); R = side(0.3, 0, 0.02); } // agarran al de al lado
+    else { L = side(-0.2, 0.22, 0.04); R = side(0.2, 0.22, 0.04); }                           // agarran al de arriba
+    poseGorilla(b.g, head, q, [L, R], null, [1, 1, 1, 1, 1, 1]);
+    b.tag.visible = st < 0; b.tag.position.copy(head); b.tag.position.y += 0.32;
+  });
+  // cabeza: esfera que aparece cuando ya están todos
+  const doneAt = BOTS.asmT0 + (BOTS.list.length - 1) * DELAY + FLY;
+  if (BOTS.head) {
+    const k = Math.min(1, Math.max(0.001, (elapsed - doneAt) / 0.5));
+    BOTS.head.scale.setScalar(k < 1 ? k * (1 + Math.sin(k * Math.PI) * 0.3) : 1);
+    BOTS.head.position.copy(BOTS.mpos); BOTS.head.position.y += 0.45 + 6 * MECHA_SP + 0.78 + Math.abs(Math.sin(t * 2.2)) * 0.08;
+    BOTS.head.quaternion.copy(q); BOTS.head.rotateY(Math.sin(t * 0.7) * 0.3);
+    BOTS.head.userData.eyeM.emissiveIntensity = (t % 3) < 0.12 ? 0.1 : 1.6; // parpadea
+  }
+  if (!BOTS.asmDone && elapsed > doneAt + 0.5) { BOTS.asmDone = true; hudFlash('🤖 ¡MECHA DE BOTS ARMADO!'); if (CONFIG.sound && actx) beatSound(0); }
+}
+// ---- COPIARTE: los bots hacen lo mismo que tú, como en un espejo ----
+const _bcp = new THREE.Vector3(), _bcq = new THREE.Quaternion(), _bce = new THREE.Euler(0, 0, 0, 'YXZ');
+function updateCopyBots(dt, P, ground) {
+  if (BOTS.mecha) BOTS.mecha.root.visible = false;
+  camera.getWorldPosition(_bcp); camera.getWorldQuaternion(_bcq); _bce.setFromQuaternion(_bcq, 'YXZ');
+  if (BOTS.copyYaw === null) BOTS.copyYaw = _bce.y;
+  BOTS.copyYaw += Math.atan2(Math.sin(_bce.y - BOTS.copyYaw), Math.cos(_bce.y - BOTS.copyYaw)) * Math.min(1, dt * 1.2);
+  const F = new THREE.Vector3(-Math.sin(BOTS.copyYaw), 0, -Math.cos(BOTS.copyYaw)), Rr = new THREE.Vector3(-F.z, 0, F.x);
+  const headH = Math.max(0.2, Math.min(1.4, _bcp.y - P.y));
+  const mir = (X, base) => { _bv.subVectors(X, _bcp); const x = _bv.dot(Rr), y = _bv.y, z = _bv.dot(F);
+    return new THREE.Vector3().copy(base).addScaledVector(Rr, x).addScaledVector(F, -z).add(new THREE.Vector3(0, y, 0)); };
+  const botYaw = BOTS.copyYaw + Math.PI;
+  const hq = new THREE.Quaternion().setFromEuler(new THREE.Euler(_bce.x, botYaw - (_bce.y - BOTS.copyYaw), -_bce.z, 'YXZ'));
+  const n = BOTS.list.length;
+  BOTS.list.forEach((b, i) => {
+    b.tag.visible = true;
+    _bh.set(P.x, ground, P.z).addScaledVector(F, 2.4).addScaledVector(Rr, (i - (n - 1) / 2) * 1.0);
+    b.pos.lerp(_bh, Math.min(1, dt * 4)); b.pos.y = ground;
+    const head = new THREE.Vector3(b.pos.x, ground + headH + (_bcp.y - P.y - headH), b.pos.z);
+    const L = mir(handWorld[1], head), R = mir(handWorld[0], head); // tu mano derecha = su mano del mismo lado (espejo)
+    const f = fingerCurl;
+    poseGorilla(b.g, head, hq, [L, R], null, [f[3], f[4], f[5], f[0], f[1], f[2]]);
+    b.tag.position.copy(head); b.tag.position.y += 0.32;
+  });
+}
+function updateMecha7(dt, mode, t, P, ground, beat) {
   const m = BOTS.mecha; if (!m) return;
+  m.root.visible = true;
   if (mode === 'dance') {
     _bf.set(0, 0, -1).applyQuaternion(camera.quaternion); _bf.y = 0; _bf.normalize();
     _bv.copy(P).addScaledVector(_bf, 5); _bv.y = ground; m.pos.lerp(_bv, Math.min(1, dt * 1.5));
