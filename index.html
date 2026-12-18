@@ -103,7 +103,7 @@
 <body>
 
 <div id="ui">
-  <h1>SLAP TAG <span>XR</span> <small style="font-size:11px;color:#8a93a3">v57</small></h1>
+  <h1>SLAP TAG <span>XR</span> <small style="font-size:11px;color:#8a93a3">v58</small></h1>
   <input id="nameInput" placeholder="Tu nombre" maxlength="16" autocomplete="off" style="text-transform:none">
   <input id="roomInput" placeholder="Código de sala (ej. mono42)" maxlength="20" autocomplete="off">
   <div class="row">
@@ -136,6 +136,7 @@
       <li><b>VR:</b> empuja el suelo/cajas con las manos para moverte y saltar. Golpea a otros con la mano rápida. Dedos: gatillo = índice, grip = los otros dedos, tocar A/B/X/Y = pulgar.</li>
       <li><b>Altura:</b> joystick DERECHO abajo = más bajo, arriba = más alto. Los brazos se ajustan solos para que siempre alcances el suelo. Se guarda.</li>
       <li><b>Nombre:</b> escríbelo en el panel o en la computadora (MODOS → 3). Se ve sobre tu cabeza.</li>
+      <li><b>Armario:</b> clic del joystick izquierdo (o tecla O) abre la tablita para ponerte sombreros, gafas, prendas y chamarras. Se compran en el centro comercial de la Ciudad.</li>
       <li><b>Live cam:</b> B (mando derecho) o tecla C la saca. Toca B para soltarla (se queda flotando) y otra vez para agarrarla (o agárrala con el grip). Mantén B para guardarla. Grip o clic del joystick cambian el ángulo. A = foto; mantén A = grabar video (toca A para parar). Teclas: K foto, R grabar, G soltar. Micrófono: clic del joystick izquierdo o tecla M lo prende/apaga (tu voz sale en los videos).</li>
       <li><b>Mod menu:</b> creador y mods abren una tablita en la mano izquierda con el botón X (o tecla X): volar (gatillo derecho), saltar alto, salto lento, baja/alta gravedad, speed boost, monedas infinitas y mapa arcoíris para todos.</li>
       <li><b>Mods:</b> el creador (👑) da o quita mod. Creador y mods (🛡️) cambian de martillo con el botón Y (o tecla H): rojo = banear, azul = expulsar, dorado = dar/quitar mod (solo creador). Golpea al jugador con el martillo.</li>
@@ -789,7 +790,7 @@ const MOUTH = new THREE.TorusGeometry(1, 0.22, 6, 14, Math.PI); // media luna pa
 const stdMat = (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 1, flatShading: true });
 // Mono estilo fangame: cuerpo de frijol con la cabeza pegada (sin cuello),
 // cara plana, ojitos simples, brazos de tubo y manos con dedos. skinId = animal.
-function buildGorilla(color, skinId = 'gorila') {
+function buildGorilla(color, skinId = 'gorila', cos = null) {
   const k = CONFIG.gorillaHeadHeight / 0.7; // diseñado para ojos a 0.7 m
   const skin = skinOf(skinId);
   const fur = new THREE.MeshStandardMaterial({ color: skin.fur ?? furColor(color), roughness: 1, flatShading: true });
@@ -860,7 +861,182 @@ function buildGorilla(color, skinId = 'gorila') {
   const handRigs = [buildHand(handMat, 0, k), buildHand(handMat, 1, k)];
   const hands = handRigs.map(h => h.group);
   const shoulders = [new THREE.Vector3(-0.1, -0.175, 0.02), new THREE.Vector3(0.1, -0.175, 0.02)];
-  return { root, body, head, limbs, arms, hands, handRigs, shoulders, fur, eyeMat, k, color, skin: skin.id, size: 1, monster: false, mats: [fur, eyeMat, ...extraMats] };
+  const g = { root, body, head, limbs, arms, hands, handRigs, shoulders, fur, eyeMat, k, color, skin: skin.id, size: 1, monster: false, mats: [fur, eyeMat, ...extraMats] };
+  if (cos) addCosmetics(g, cos);
+  return g;
+}
+
+/* ============================================================================
+   COSMÉTICOS: sombreros, gafas, prendas y chamarras (se ponen encima de cualquier skin)
+   Coordenadas del diseño del mono: cabeza centrada en (0, 0.03, 0.02), adelante es -z.
+   ========================================================================== */
+const COS_SLOTS = [
+  { id: 'hat', name: 'Sombreros', icon: '🎩' },
+  { id: 'glasses', name: 'Gafas', icon: '🕶️' },
+  { id: 'shirt', name: 'Prendas', icon: '👕' },
+  { id: 'jacket', name: 'Chamarras', icon: '🧥' },
+];
+const COSMETICS = [
+  { id: 'gorra_roja', slot: 'hat', name: 'Gorra roja', price: 60 },
+  { id: 'gorra_azul', slot: 'hat', name: 'Gorra azul', price: 60 },
+  { id: 'helice', slot: 'hat', name: 'Gorra con hélice', price: 150 },
+  { id: 'vaquero', slot: 'hat', name: 'Sombrero vaquero', price: 120 },
+  { id: 'copa', slot: 'hat', name: 'Sombrero de copa', price: 140 },
+  { id: 'gorro', slot: 'hat', name: 'Gorro de invierno', price: 90 },
+  { id: 'fiesta', slot: 'hat', name: 'Gorro de fiesta', price: 80 },
+  { id: 'charro', slot: 'hat', name: 'Sombrero de charro', price: 180 },
+  { id: 'sol', slot: 'glasses', name: 'Lentes de sol', price: 70 },
+  { id: 'redondos', slot: 'glasses', name: 'Lentes redondos', price: 70 },
+  { id: 'lentes3d', slot: 'glasses', name: 'Lentes 3D', price: 90 },
+  { id: 'corazon', slot: 'glasses', name: 'Lentes de corazón', price: 110 },
+  { id: 'goggles', slot: 'glasses', name: 'Goggles de nieve', price: 120 },
+  { id: 'estrella', slot: 'glasses', name: 'Lentes de estrella', price: 130 },
+  { id: 'playera_roja', slot: 'shirt', name: 'Playera roja', price: 50 },
+  { id: 'playera_azul', slot: 'shirt', name: 'Playera azul', price: 50 },
+  { id: 'rayas', slot: 'shirt', name: 'Playera de rayas', price: 80 },
+  { id: 'hawaiana', slot: 'shirt', name: 'Camisa hawaiana', price: 120 },
+  { id: 'futbol', slot: 'shirt', name: 'Jersey de fútbol', price: 120 },
+  { id: 'tirantes', slot: 'shirt', name: 'Camiseta de tirantes', price: 60 },
+  { id: 'tee_corazon', slot: 'shirt', name: 'Playera con corazón', price: 90 },
+  { id: 'sueter', slot: 'shirt', name: 'Suéter navideño', price: 140 },
+  { id: 'cuero', slot: 'jacket', name: 'Chamarra de cuero', price: 150 },
+  { id: 'mezclilla', slot: 'jacket', name: 'Chamarra de mezclilla', price: 130 },
+  { id: 'sudadera', slot: 'jacket', name: 'Sudadera con gorro', price: 120 },
+  { id: 'inflada', slot: 'jacket', name: 'Chamarra inflada', price: 160 },
+  { id: 'universitaria', slot: 'jacket', name: 'Chamarra universitaria', price: 170 },
+  { id: 'saco', slot: 'jacket', name: 'Saco con corbata', price: 200 },
+];
+const cosOf = (id) => COSMETICS.find(c => c.id === id);
+const COS_MAT = new Map(), COS_GEO = new Map();
+function cMat(key, make) { if (!COS_MAT.has(key)) COS_MAT.set(key, make()); return COS_MAT.get(key); } // compartidos: no se borran
+function cGeo(key, make) { if (!COS_GEO.has(key)) COS_GEO.set(key, make()); return COS_GEO.get(key); }
+const solid = (hex, o = {}) => cMat('c' + hex + JSON.stringify(o), () => new THREE.MeshStandardMaterial({ color: hex, roughness: o.r ?? 0.7, metalness: o.m ?? 0, transparent: !!o.op, opacity: o.op ?? 1, emissive: o.e ?? 0, side: o.ds ? THREE.DoubleSide : THREE.FrontSide }));
+const texMat = (key, draw, w = 256, h = 256) => cMat('t' + key, () => new THREE.MeshStandardMaterial({ map: canvasTex(w, h, draw), roughness: 0.85 }));
+const G_HALF = () => cGeo('half', () => new THREE.SphereGeometry(1, 18, 9, 0, Math.PI * 2, 0, Math.PI / 2));
+const G_CYL = () => cGeo('cyl', () => new THREE.CylinderGeometry(1, 1, 1, 22));
+const G_VISOR = () => cGeo('visor', () => new THREE.CylinderGeometry(1, 1, 1, 18, 1, false, Math.PI / 2, Math.PI));
+const G_CONE = () => cGeo('cone', () => new THREE.ConeGeometry(1, 1, 18));
+const G_BOX = () => cGeo('box', () => new THREE.BoxGeometry(1, 1, 1));
+const G_SPH = () => cGeo('sph', () => new THREE.SphereGeometry(1, 14, 10));
+const G_TOR = () => cGeo('tor', () => new THREE.TorusGeometry(1, 0.12, 8, 28));
+const G_PLANE = () => cGeo('plane', () => new THREE.PlaneGeometry(1, 1).rotateY(Math.PI)); // mira hacia adelante (-z)
+const G_SHAPE = (key, draw) => cGeo('shape' + key, () => { const sh = new THREE.Shape(); draw(sh); return new THREE.ExtrudeGeometry(sh, { depth: 0.2, bevelEnabled: false }).center(); });
+function m3(geo, mat, sx, sy, sz, x, y, z, rx = 0, ry = 0, rz = 0) { const m = new THREE.Mesh(geo, mat); m.scale.set(sx, sy, sz); m.position.set(x, y, z); m.rotation.set(rx, ry, rz); return m; }
+const heartShape = (sh) => { sh.moveTo(0, -0.6); sh.bezierCurveTo(-1.2, 0.2, -0.6, 1.1, 0, 0.45); sh.bezierCurveTo(0.6, 1.1, 1.2, 0.2, 0, -0.6); };
+const starShape = (sh) => { for (let i = 0; i < 10; i++) { const r = i % 2 ? 0.45 : 1, a = Math.PI / 2 + i * Math.PI / 5; i ? sh.lineTo(Math.cos(a) * r, Math.sin(a) * r) : sh.moveTo(Math.cos(a) * r, Math.sin(a) * r); } };
+// texturas de ropa
+const TEX = {
+  rayas: (c, w, h) => { for (let y = 0; y < h; y += 32) { c.fillStyle = (y / 32) % 2 ? '#ffffff' : '#1e3a8a'; c.fillRect(0, y, w, 32); } },
+  hawaiana: (c, w, h) => { c.fillStyle = '#1aa3a3'; c.fillRect(0, 0, w, h); for (let i = 0; i < 26; i++) { const x = Math.random() * w, y = Math.random() * h; c.fillStyle = ['#ffeb3b', '#ff5fa2', '#ffffff'][i % 3];
+    for (let p = 0; p < 5; p++) { c.beginPath(); c.arc(x + Math.cos(p * 1.256) * 9, y + Math.sin(p * 1.256) * 9, 7, 0, 6.3); c.fill(); } c.fillStyle = '#e65100'; c.beginPath(); c.arc(x, y, 5, 0, 6.3); c.fill(); } },
+  sueter: (c, w, h) => { c.fillStyle = '#c62828'; c.fillRect(0, 0, w, h); c.fillStyle = '#ffffff';
+    for (const y0 of [60, 180]) { c.beginPath(); for (let x = 0; x <= w; x += 16) c.lineTo(x, y0 + ((x / 16) % 2 ? 12 : -12)); c.lineTo(w, y0 + 18); c.lineTo(0, y0 + 18); c.fill(); }
+    c.fillStyle = '#2e7d32'; for (let x = 8; x < w; x += 32) c.fillRect(x, 118, 14, 14); },
+  mezclilla: (c, w, h) => { c.fillStyle = '#3b6ea5'; c.fillRect(0, 0, w, h); for (let i = 0; i < 900; i++) { c.fillStyle = `rgba(255,255,255,${Math.random() * 0.12})`; c.fillRect(Math.random() * w, Math.random() * h, 1, 6); } },
+  futbol_num: (c, w, h) => { c.fillStyle = '#ffffff'; c.font = 'bold 190px system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('10', w / 2, h / 2 + 8); },
+  corazon_logo: (c, w, h) => { c.fillStyle = '#e53935'; c.beginPath(); c.moveTo(128, 200); c.bezierCurveTo(10, 120, 60, 20, 128, 80); c.bezierCurveTo(196, 20, 246, 120, 128, 200); c.fill(); },
+  letra_s: (c, w, h) => { c.fillStyle = '#ffffff'; c.beginPath(); c.arc(128, 128, 120, 0, 6.3); c.fill(); c.fillStyle = '#b71c1c'; c.font = 'bold 200px Georgia, serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('S', 128, 138); },
+  saco_v: (c, w, h) => { c.fillStyle = '#ffffff'; c.beginPath(); c.moveTo(40, 0); c.lineTo(216, 0); c.lineTo(128, 250); c.fill(); c.fillStyle = '#c62828'; c.beginPath(); c.moveTo(112, 20); c.lineTo(144, 20); c.lineTo(152, 200); c.lineTo(128, 240); c.lineTo(104, 200); c.fill(); },
+};
+// cuerpo de la ropa: conchas un poquito más grandes que el pecho y la panza
+function clothShell(g, mat, scale) {
+  const P = LOWPOLY;
+  g.body.add(part(P, mat, 0.085 * scale, 0.085 * (scale - 0.02), 0.072 * (scale + 0.02), 0, -0.205, 0.02),
+             part(P, mat, 0.092 * (scale - 0.01), 0.068 * scale, 0.08 * scale, 0, -0.31, 0.02),
+             part(P, mat, 0.045 * scale, 0.045 * scale, 0.045 * scale, -0.1, -0.175, 0.02),
+             part(P, mat, 0.045 * scale, 0.045 * scale, 0.045 * scale, 0.1, -0.175, 0.02));
+}
+function addSleeves(g, mat, short, foreMat) {
+  g.sleeves = g.sleeves || [{}, {}];
+  for (let i = 0; i < 2; i++) {
+    const S = g.sleeves[i];
+    if (S.upper) g.arms.splice(g.arms.indexOf(S.upper), 1);
+    if (S.fore) g.arms.splice(g.arms.indexOf(S.fore), 1);
+    S.upper = new THREE.Mesh(GG.upper, mat); S.short = short;
+    S.fore = short ? null : new THREE.Mesh(GG.fore, foreMat || mat);
+    g.arms.push(S.upper); if (S.fore) g.arms.push(S.fore);
+  }
+}
+const decal = (g, key, draw, w, h, x, y, z) => g.body.add(m3(G_PLANE(), cMat('d' + key, () => new THREE.MeshBasicMaterial({ map: canvasTex(256, 256, draw), transparent: true })), w, h, 1, x, y, z));
+const BUILD_COS = {
+  // ---- sombreros ----
+  gorra_roja: (g) => cap(g, 0xd32f2f), gorra_azul: (g) => cap(g, 0x1e63d6),
+  helice: (g) => { cap(g, 0xffc107, 0x1e88e5);
+    const H = g.head; H.add(m3(G_CYL(), solid(0x555555), 0.006, 0.04, 0.006, 0, 0.19, 0.02));
+    const prop = new THREE.Group(); prop.position.set(0, 0.21, 0.02);
+    prop.add(m3(G_BOX(), solid(0xe53935), 0.13, 0.004, 0.022, 0.06, 0, 0, 0, 0, 0.15), m3(G_BOX(), solid(0x43a047), 0.13, 0.004, 0.022, -0.06, 0, 0, 0, 0, -0.15), m3(G_SPH(), solid(0xffc107), 0.012, 0.012, 0.012, 0, 0, 0));
+    H.add(prop); (g.spinners = g.spinners || []).push(prop); },
+  vaquero: (g) => { const c = solid(0x8d5a2b, { r: 0.9 }); g.head.add(m3(G_CYL(), c, 0.25, 0.012, 0.25, 0, 0.13, 0.02), m3(G_CYL(), c, 0.1, 0.1, 0.11, 0, 0.19, 0.02), m3(G_CYL(), solid(0x3e2723), 0.103, 0.022, 0.113, 0, 0.15, 0.02),
+    m3(G_TOR(), c, 0.24, 0.24, 0.24, 0, 0.14, 0.02, Math.PI / 2)); },
+  copa: (g) => { const k = solid(0x151515, { r: 0.4 }); g.head.add(m3(G_CYL(), k, 0.19, 0.01, 0.19, 0, 0.14, 0.02), m3(G_CYL(), k, 0.1, 0.2, 0.1, 0, 0.245, 0.02), m3(G_CYL(), solid(0xc62828), 0.102, 0.03, 0.102, 0, 0.165, 0.02)); },
+  gorro: (g) => { g.head.add(m3(G_HALF(), solid(0x1565c0, { r: 1 }), 0.158, 0.13, 0.152, 0, 0.07, 0.02), m3(G_CYL(), solid(0xffffff, { r: 1 }), 0.162, 0.04, 0.156, 0, 0.08, 0.02), m3(G_SPH(), solid(0xffffff, { r: 1 }), 0.038, 0.038, 0.038, 0, 0.215, 0.02)); },
+  fiesta: (g) => { g.head.add(m3(G_CONE(), texMat('fiesta', (c, w, h) => { for (let y = 0; y < h; y += 32) { c.fillStyle = ['#ff4081', '#ffeb3b', '#40c4ff', '#69f0ae'][(y / 32) % 4]; c.fillRect(0, y, w, 32); } }), 0.07, 0.2, 0.07, 0.02, 0.24, 0.02, 0, 0, -0.12),
+    m3(G_SPH(), solid(0xffeb3b), 0.025, 0.025, 0.025, 0.033, 0.345, 0.02)); },
+  charro: (g) => { const b = solid(0x212121, { r: 0.6 }), oro = solid(0xd4af37, { m: 0.7, r: 0.3 });
+    g.head.add(m3(G_CYL(), b, 0.31, 0.012, 0.31, 0, 0.13, 0.02), m3(G_TOR(), oro, 0.31, 0.31, 0.31, 0, 0.145, 0.02, Math.PI / 2), m3(G_CONE(), b, 0.11, 0.15, 0.11, 0, 0.21, 0.02),
+      m3(G_CYL(), oro, 0.085, 0.025, 0.085, 0, 0.17, 0.02)); },
+  // ---- gafas ----
+  sol: (g) => glasses(g, solid(0x111111, { r: 0.15, m: 0.6 }), solid(0x111111), 'box'),
+  redondos: (g) => glasses(g, solid(0x9fd3ff, { op: 0.3, r: 0.1 }), solid(0xd4af37, { m: 0.8, r: 0.3 }), 'round'),
+  lentes3d: (g) => { const H = g.head; H.add(m3(G_BOX(), solid(0xffffff), 0.135, 0.055, 0.008, 0, 0.037, -0.145),
+    m3(G_BOX(), solid(0xff1744, { op: 0.75 }), 0.045, 0.036, 0.004, -0.032, 0.037, -0.15), m3(G_BOX(), solid(0x2979ff, { op: 0.75 }), 0.045, 0.036, 0.004, 0.032, 0.037, -0.15)); armsOf(H, solid(0xffffff)); },
+  corazon: (g) => shapeGlasses(g, 'heart', heartShape, solid(0xff4fa3, { op: 0.8, e: 0x330011 })),
+  estrella: (g) => shapeGlasses(g, 'star', starShape, solid(0xffd600, { op: 0.9, e: 0x332200 })),
+  goggles: (g) => { const H = g.head; H.add(m3(G_BOX(), solid(0xff9800, { op: 0.85, m: 0.6, r: 0.1 }), 0.15, 0.055, 0.02, 0, 0.04, -0.142), m3(G_BOX(), solid(0x222222), 0.158, 0.065, 0.012, 0, 0.04, -0.133),
+    m3(G_TOR(), solid(0x222222), 0.152, 0.152, 0.4, 0, 0.04, 0.02, Math.PI / 2)); },
+  // ---- prendas ----
+  playera_roja: (g) => shirt(g, solid(0xe53935, { r: 0.9 }), true),
+  playera_azul: (g) => shirt(g, solid(0x1e88e5, { r: 0.9 }), true),
+  rayas: (g) => shirt(g, texMat('rayas', TEX.rayas), true),
+  hawaiana: (g) => shirt(g, texMat('hawaiana', TEX.hawaiana), true),
+  futbol: (g) => { shirt(g, solid(0x2e7d32, { r: 0.9 }), true); if (!g._jacketOn) decal(g, 'num', TEX.futbol_num, 0.09, 0.09, 0, -0.23, -0.085); },
+  tirantes: (g) => { clothShell(g, solid(0xffd54f, { r: 0.9 }), 1.08); },
+  tee_corazon: (g) => { shirt(g, solid(0xf5f5f5, { r: 0.9 }), true); if (!g._jacketOn) decal(g, 'heart', TEX.corazon_logo, 0.07, 0.07, 0, -0.215, -0.085); },
+  sueter: (g) => shirt(g, texMat('sueter', TEX.sueter), false),
+  // ---- chamarras (van encima de la prenda) ----
+  cuero: (g) => jacket(g, solid(0x1b1b1b, { r: 0.35, m: 0.2 }), { zip: true }),
+  mezclilla: (g) => jacket(g, texMat('mezclilla', TEX.mezclilla), { buttons: true }),
+  sudadera: (g) => { jacket(g, solid(0x8e8e93, { r: 1 }), { zip: true }); g.body.add(m3(G_SPH(), solid(0x7a7a80, { r: 1 }), 0.12, 0.085, 0.07, 0, -0.115, 0.11)); },
+  inflada: (g) => { const o = solid(0xff6d00, { r: 0.6 }); jacket(g, o, { zip: true }); for (const y of [-0.17, -0.24, -0.31, -0.37]) g.body.add(m3(G_TOR(), solid(0xe65100, { r: 0.6 }), 0.095, 0.095, 0.25, 0, y, 0.02, Math.PI / 2)); },
+  universitaria: (g) => { jacket(g, solid(0xb71c1c, { r: 0.8 }), { zip: false, sleeveMat: solid(0xf5f5f5, { r: 0.8 }) }); decal(g, 'S', TEX.letra_s, 0.05, 0.05, -0.04, -0.2, -0.092); },
+  saco: (g) => { jacket(g, solid(0x1a2340, { r: 0.6 }), { zip: false }); decal(g, 'v', TEX.saco_v, 0.07, 0.1, 0, -0.2, -0.094); },
+};
+function cap(g, col, col2) { const c = solid(col, { r: 0.8 }); g.head.add(m3(G_HALF(), c, 0.158, 0.105, 0.152, 0, 0.075, 0.02), m3(G_VISOR(), solid(col2 ?? col, { r: 0.8 }), 0.12, 0.01, 0.1, 0, 0.095, -0.1), m3(G_SPH(), c, 0.014, 0.01, 0.014, 0, 0.182, 0.02)); }
+function armsOf(H, mat) { for (const sx of [-1, 1]) H.add(m3(G_BOX(), mat, 0.007, 0.007, 0.13, sx * 0.147, 0.042, -0.08)); }
+function glasses(g, lens, frame, kind) {
+  const H = g.head;
+  for (const sx of [-1, 1]) {
+    if (kind === 'round') { H.add(m3(G_TOR(), frame, 0.042, 0.042, 0.3, sx * 0.053, 0.036, -0.14), m3(G_CYL(), lens, 0.04, 0.003, 0.04, sx * 0.053, 0.036, -0.14, Math.PI / 2)); }
+    else H.add(m3(G_BOX(), lens, 0.058, 0.044, 0.008, sx * 0.055, 0.036, -0.143), m3(G_BOX(), frame, 0.062, 0.006, 0.01, sx * 0.055, 0.06, -0.143));
+  }
+  H.add(m3(G_BOX(), frame, 0.03, 0.007, 0.007, 0, 0.045, -0.143)); armsOf(H, frame);
+}
+function shapeGlasses(g, key, draw, mat) {
+  const H = g.head, geo = G_SHAPE(key, draw);
+  for (const sx of [-1, 1]) H.add(m3(geo, mat, 0.04, 0.04, 0.04, sx * 0.054, 0.04, -0.143));
+  H.add(m3(G_BOX(), mat, 0.03, 0.007, 0.007, 0, 0.045, -0.143)); armsOf(H, mat);
+}
+function shirt(g, mat, short) { clothShell(g, mat, 1.08); addSleeves(g, mat, short); }
+function jacket(g, mat, o = {}) {
+  clothShell(g, mat, 1.15); addSleeves(g, mat, false, o.sleeveMat ? o.sleeveMat : mat);
+  if (o.sleeveMat) { g.sleeves.forEach(S => { S.upper.material = o.sleeveMat; }); }
+  g.body.add(m3(G_TOR(), mat, 0.062, 0.062, 0.25, 0, -0.135, 0.02, Math.PI / 2)); // cuello
+  if (o.zip) g.body.add(m3(G_BOX(), solid(0xbdbdbd, { m: 0.8, r: 0.3 }), 0.006, 0.2, 0.004, 0, -0.26, -0.091));
+  if (o.buttons) for (const y of [-0.18, -0.24, -0.3, -0.35]) g.body.add(m3(G_SPH(), solid(0xd4af37, { m: 0.8 }), 0.007, 0.007, 0.004, 0, y, -0.09));
+}
+function addCosmetics(g, cos) {
+  g._jacketOn = !!(cos?.jacket && cosOf(cos.jacket));
+  for (const slot of ['shirt', 'jacket', 'hat', 'glasses']) {
+    const id = cos?.[slot];
+    if (id && cosOf(id)?.slot === slot && BUILD_COS[id]) BUILD_COS[id](g);
+  }
+  g.cos = { ...cos };
+}
+const cosKey = (cos) => ['hat', 'glasses', 'shirt', 'jacket'].map(k => cos?.[k] || '').join('|');
+function parseCos(str) {
+  const p = String(str || '').split('|'), o = {};
+  ['hat', 'glasses', 'shirt', 'jacket'].forEach((k, i) => { const c = cosOf(p[i]); o[k] = c && c.slot === k ? c.id : ''; });
+  return o;
 }
 const baseFur = (g) => new THREE.Color(skinOf(g.skin).fur ?? furColor(g.color));
 function setGorillaColor(g, color) {
@@ -889,7 +1065,9 @@ function placeSeg(mesh, from, to, thick) {
 }
 // Coloca el gorila: ojos en headPos, cabeza con headQuat, brazos con codo hasta hands[i]
 const _qx90 = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2);
+const _slv = new THREE.Vector3();
 function poseGorilla(g, headPos, headQuat, hands, handQuats = null, curls = null) {
+  if (g.spinners) for (const sp of g.spinners) sp.rotation.y = elapsed * 14;
   _geu.setFromQuaternion(headQuat);
   g.root.position.copy(headPos);
   g.body.rotation.set(0, _geu.y, 0);
@@ -920,6 +1098,11 @@ function poseGorilla(g, headPos, headQuat, hands, handQuats = null, curls = null
     if (_el.y < t) _el.y = t; // el codo no atraviesa el suelo
     placeSeg(L.upper, _sh, _el, t);
     placeSeg(L.fore, _el, H, t);
+    if (g.sleeves) { // mangas de la ropa
+      const S = g.sleeves[i];
+      if (S.upper) placeSeg(S.upper, _sh, S.short ? _slv.copy(_sh).lerp(_el, 0.6) : _el, t * 1.4);
+      if (S.fore) placeSeg(S.fore, _el, _slv.copy(_el).lerp(H, 0.78), t * 1.32);
+    }
     L.elbow.position.copy(_el);
     L.elbow.scale.setScalar(t * 1.05);
     L.wrist.position.copy(_el).lerp(H, 0.86); // muñeca, justo antes de la mano
@@ -958,7 +1141,7 @@ function setMySkin(id) { // (re)construye tus brazos con la skin elegida
   if (!CONFIG.showOwnArms) return;
   const wasMonster = myGorilla?.monster;
   if (myGorilla) { scene.remove(myGorilla.root, ...myGorilla.arms, ...myGorilla.hands); myGorilla.mats.forEach(m => m.dispose()); }
-  myGorilla = buildGorilla(myColor, id);
+  myGorilla = buildGorilla(myColor, id, ECO.wear);
   myGorilla.root.visible = false;
   scene.add(myGorilla.root, ...myGorilla.arms, ...myGorilla.hands);
   if (wasMonster) setMonsterLook(myGorilla, true, wasMonster);
@@ -1019,7 +1202,7 @@ document.addEventListener('mousemove', e => {
 });
 document.addEventListener('mousedown', e => {
   if (document.pointerLockElement !== renderer.domElement) return;
-  if (e.button === 0 && desktopTabletClick()) return; // clic en el mod menu
+  if (e.button === 0 && (desktopWardClick() || desktopTabletClick())) return; // clic en el armario o el mod menu
   if (e.button === 0 && desktopKeyClick()) return; // clic sobre la computadora
   if (e.button === 0) startPunch(1);
   if (e.button === 2) startPunch(0);
@@ -1380,7 +1563,7 @@ class RemotePlayer {
   setSkin(id) {
     const old = this.g, look = old.monster, size = old.size;
     this.group.remove(old.root, ...old.arms, ...old.hands); old.mats.forEach(m => m.dispose());
-    this.g = buildGorilla(this.color, id); this.g.size = size;
+    this.g = buildGorilla(this.color, id, this.cos); this.g.size = size;
     this.group.add(this.g.root, ...this.g.arms, ...this.g.hands);
     if (look) setMonsterLook(this.g, true, look);
   }
@@ -1393,7 +1576,9 @@ class RemotePlayer {
     if (isNumArr(m.hq, 8)) { this.target.hq[0].fromArray(m.hq, 0).normalize(); this.target.hq[1].fromArray(m.hq, 4).normalize(); this.hasHq = true; }
     if (isNumArr(m.f, 6)) for (let j = 0; j < 6; j++) this.target.f[j] = clamp(m.f[j] / 9, 0, 1);
     this.setColor(m.c);
-    if (typeof m.sk === 'string' && m.sk !== this.g.skin && SKINS.some(s => s.id === m.sk)) this.setSkin(m.sk);
+    const newCos = typeof m.cs === 'string' ? cosKey(parseCos(m.cs)) : cosKey(this.cos);
+    const skinChange = typeof m.sk === 'string' && m.sk !== this.g.skin && SKINS.some(s => s.id === m.sk);
+    if (skinChange || newCos !== cosKey(this.cos)) { this.cos = parseCos(newCos); this.setSkin(skinChange ? m.sk : this.g.skin); }
     if (Number.isFinite(m.sz)) this.g.size = clamp(m.sz, 0.4, 3.2);
     if (typeof m.n === 'string') this.name = m.n.replace(/[<>]/g, '').slice(0, 16);
     if (typeof m.mp === 'string') this.map = m.mp.slice(0, 20);
@@ -1827,7 +2012,7 @@ function shatter(m, pose, point, dir, strength, rng) {
   const spin = () => randUnit(rng, new THREE.Vector3()).multiplyScalar(CONFIG.pieceSpin * (0.3 + rng() * 0.7));
 
   // Un gorila nuevo en la pose del golpeado, que se desarma en piezas sueltas
-  const g = buildGorilla(pose.color, pose.skin); g.size = pose.size || 1;
+  const g = buildGorilla(pose.color, pose.skin, pose.cos); g.size = pose.size || 1;
   poseGorilla(g, pose.head, pose.quat, pose.hands, pose.hq, pose.f);
   // Cada pieza gira alrededor de su propio centro (pivot)
   const toPivot = (obj, localCenter) => {
@@ -1914,7 +2099,7 @@ function drawHUD() {
   if (elapsed < hudNext) return;
   hudNext = elapsed + 0.15;
   const players = 1 + [...remotes.keys()].filter(k => k !== 'dummy').length;
-  const l0 = `v57 · ${roleIcon(myRole())}${ID.name} · 🪙${coinText()} · `;
+  const l0 = `v58 · ${roleIcon(myRole())}${ID.name} · 🪙${coinText()} · `;
   const l1 = l0 + (roomCode ? `Sala: ${roomCode}  ·  Jugadores: ${players}` : 'Sin sala (modo solo)');
   let l2 = `Vel: ${loco.vel.length().toFixed(1)} m/s  ${loco.touching[0] || loco.touching[1] ? '· agarrado' : ''}`;
   if (GAME.active) {
@@ -2101,7 +2286,7 @@ function sendState(dt) {
     l: r3(handShown[0]), r: r3(handShown[1]), // los demás ven tus manos sobre el suelo
     hq: [...handQuat[0].toArray(), ...handQuat[1].toArray()].map(v => Math.round(v * 1000) / 1000),
     f: fingerCurl.map(v => Math.round(clamp(v, 0, 1) * 9)),
-    sk: ECO.skin, sz: Math.round((myGorilla?.size || 1) * 100) / 100, // skin y tamaño
+    sk: ECO.skin, cs: cosKey(ECO.wear), sz: Math.round((myGorilla?.size || 1) * 100) / 100, // skin, cosméticos y tamaño
     n: ID.name, tl: MOD.tool, mp: currentMap,
     ...(ID.ready && elapsed > (sendState.idNext || 0) ? (sendState.idNext = elapsed + 2, { pk: ID.pub, mc: MOD.certs[ID.fp] || '', ...(OWNER.proof && OWNER.proof.id === myId ? { ow: { ts: OWNER.proof.ts, sig: OWNER.proof.sig, j: elapsed - OWNER.joinedAt < 10 ? 1 : 0 } } : {}) }) : {}),
   });
@@ -2112,7 +2297,7 @@ ui.create.addEventListener('click', createRoom);
 /* ---------- Auto-actualización ----------
    GitHub Pages y el navegador del Quest guardan versiones viejas de la página.
    Al abrir (y cada minuto fuera de VR) revisamos si hay una versión más nueva y recargamos. */
-const MY_VERSION = 57;
+const MY_VERSION = 58;
 async function checkUpdate() {
   if (renderer.xr.isPresenting) return;
   try {
@@ -2539,6 +2724,82 @@ window.addEventListener('keydown', e => {
   else if (e.key === ' ') kbdPress('SPACE');
   else if (e.key.length === 1 && TABLET.text.length < CONFIG.skyTextMax) { TABLET.text += e.key.toUpperCase(); drawTablet(); }
 }, true);
+
+/* ---------- ARMARIO: tablita para ponerte tus cosméticos ----------
+   Clic del joystick IZQUIERDO (o tecla O): abrir/cerrar. Toca con el índice derecho. */
+const WARD = { open: false, tab: 'hat', wasClick: false, wasTouch: false, cool: 0, rows: [], cv: document.createElement('canvas') };
+WARD.cv.width = 512; WARD.cv.height = 800;
+WARD.tex = new THREE.CanvasTexture(WARD.cv); WARD.tex.colorSpace = THREE.SRGBColorSpace;
+WARD.mesh = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 0.25), new THREE.MeshBasicMaterial({ map: WARD.tex, side: THREE.DoubleSide, transparent: true }));
+WARD.mesh.visible = false; scene.add(WARD.mesh);
+function toggleWardrobe(force) {
+  WARD.open = force ?? !WARD.open; WARD.mesh.visible = WARD.open;
+  if (WARD.open) { if (TABLET.open) toggleTablet(false); drawWardrobe(); }
+  hudFlash(WARD.open ? '👕 Armario abierto' : 'Armario cerrado');
+}
+function drawWardrobe() {
+  const c = WARD.cv.getContext('2d'), W = 512, H = 800;
+  c.clearRect(0, 0, W, H);
+  c.fillStyle = 'rgba(28,18,40,0.95)'; c.beginPath(); c.roundRect ? c.roundRect(4, 4, W - 8, H - 8, 36) : c.rect(4, 4, W - 8, H - 8); c.fill();
+  c.strokeStyle = '#ff7ac8'; c.lineWidth = 6; c.stroke();
+  c.fillStyle = '#ffb3e0'; c.font = 'bold 36px system-ui, sans-serif'; c.textAlign = 'center'; c.fillText('👕 ARMARIO', W / 2, 56);
+  WARD.rows = [];
+  COS_SLOTS.forEach((sl, i) => { // pestañas
+    const x = 16 + i * 122, on = WARD.tab === sl.id;
+    c.fillStyle = on ? '#ff7ac8' : '#3b2a52'; c.beginPath(); c.roundRect ? c.roundRect(x, 78, 114, 74, 16) : c.rect(x, 78, 114, 74); c.fill();
+    c.fillStyle = '#fff'; c.font = '34px system-ui'; c.fillText(sl.icon, x + 57, 116); c.font = 'bold 17px system-ui, sans-serif'; c.fillText(sl.name, x + 57, 142);
+    WARD.rows.push({ x, y: 78, w: 114, h: 74, act: () => { WARD.tab = sl.id; drawWardrobe(); } });
+  });
+  const items = [{ id: '', name: 'Ninguno' }, ...COSMETICS.filter(x => x.slot === WARD.tab && ownsCos(x.id))];
+  items.forEach((it, i) => {
+    const y = 172 + i * 62, on = (ECO.wear[WARD.tab] || '') === it.id;
+    c.fillStyle = on ? '#2e7d32' : '#2a3246'; c.beginPath(); c.roundRect ? c.roundRect(24, y, W - 48, 54, 14) : c.rect(24, y, W - 48, 54); c.fill();
+    c.fillStyle = '#fff'; c.textAlign = 'left'; c.font = 'bold 28px system-ui, sans-serif'; c.fillText(it.name, 44, y + 37);
+    if (on) { c.textAlign = 'right'; c.fillText('✓', W - 44, y + 37); }
+    WARD.rows.push({ x: 24, y, w: W - 48, h: 54, act: () => wearCos(WARD.tab, it.id) });
+  });
+  c.textAlign = 'center'; c.fillStyle = '#d7c2ff'; c.font = '20px system-ui, sans-serif';
+  const tot = COSMETICS.filter(x => x.slot === WARD.tab).length, mine = items.length - 1;
+  c.fillText(`Tienes ${mine} de ${tot}. Compra más en el centro`, W / 2, H - 52);
+  c.fillText('comercial de la Ciudad (puente izquierdo)', W / 2, H - 26);
+  WARD.tex.needsUpdate = true;
+}
+function wardTap(px, py) {
+  if (elapsed < WARD.cool) return;
+  const r = WARD.rows.find(r => px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h);
+  if (r) { WARD.cool = elapsed + 0.15; pcClick(); haptic(1, 0.25, 20); r.act(); }
+}
+const _wTip = new THREE.Vector3(), _wOff = new THREE.Vector3();
+function updateWardrobe() {
+  const lc = inputSourceForHand[0]?.gamepad?.buttons?.[3]?.pressed || false; // clic del joystick izquierdo
+  if (lc && !WARD.wasClick && !PHOTO.on) toggleWardrobe();
+  WARD.wasClick = lc;
+  if (!WARD.open) return;
+  if (TABLET.open) { WARD.open = false; WARD.mesh.visible = false; return; }
+  if (renderer.xr.isPresenting && myGorilla) {
+    _wOff.set(0, 0.17, 0.02).applyQuaternion(camera.quaternion);
+    WARD.mesh.position.copy(handShown[0]).add(_wOff);
+    WARD.mesh.lookAt(_wTip.copy(rig.position).add(headL));
+    myGorilla.handRigs[1].fingers[0].tip.getWorldPosition(_wTip);
+    WARD.mesh.worldToLocal(_wTip);
+    const touch = Math.abs(_wTip.z) < 0.02 && Math.abs(_wTip.x) < 0.08 && Math.abs(_wTip.y) < 0.125;
+    if (touch && !WARD.wasTouch) wardTap((_wTip.x / 0.16 + 0.5) * 512, (0.5 - _wTip.y / 0.25) * 800);
+    WARD.wasTouch = touch;
+  } else {
+    _wOff.set(-0.12, 0, -0.38).applyQuaternion(camera.quaternion);
+    WARD.mesh.position.copy(rig.position).add(headL).add(_wOff);
+    WARD.mesh.quaternion.copy(camera.quaternion);
+  }
+}
+function desktopWardClick() {
+  if (!WARD.open) return false;
+  _ray.setFromCamera(_center, camera);
+  const hit = _ray.intersectObject(WARD.mesh, false)[0];
+  if (!hit || !hit.uv) return false;
+  wardTap(hit.uv.x * 512, (1 - hit.uv.y) * 800);
+  return true;
+}
+window.addEventListener('keydown', e => { if (e.code === 'KeyO' && document.activeElement?.tagName !== 'INPUT') toggleWardrobe(); });
 
 /* ---------- Texto en el cielo (lo pone un mod para todos) ---------- */
 const SKY = { text: '', by: '', cv: document.createElement('canvas'), yaw: 0 };
@@ -3281,12 +3542,27 @@ function updatePhotoCam(dt) {
    ECONOMÍA: monedas diarias, skins, pase de juego y monedas escondidas
    (se guarda en este navegador)
    ========================================================================== */
-const ECO = { coins: 0, owned: ['gorila', 'mono'], pass: false, skin: 'gorila', lastDaily: '', tokens: {} };
+const ECO = { coins: 0, owned: ['gorila', 'mono'], pass: false, skin: 'gorila', lastDaily: '', tokens: {}, cos: [], wear: { hat: '', glasses: '', shirt: '', jacket: '' } };
 try { Object.assign(ECO, JSON.parse(localStorage.getItem('slaptag-eco') || '{}')); } catch (_) {}
 const saveEco = () => { try { localStorage.setItem('slaptag-eco', JSON.stringify(ECO)); } catch (_) {} };
 const todayStr = () => { const d = new Date(); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; };
 if (ECO.lastDaily !== todayStr()) { ECO.coins += CONFIG.dailyCoins; ECO.lastDaily = todayStr(); ECO.tokens = {}; saveEco(); setTimeout(() => hudFlash(`🪙 +${CONFIG.dailyCoins} monedas diarias`), 1500); }
 if (!SKINS.some(s => s.id === ECO.skin)) ECO.skin = 'gorila';
+if (!Array.isArray(ECO.cos)) ECO.cos = [];
+ECO.wear = parseCos(cosKey(ECO.wear || {}));
+const ownsCos = (id) => ECO.cos.includes(id);
+function wearCos(slot, id) {
+  ECO.wear[slot] = id && ownsCos(id) ? id : ''; saveEco(); setMySkin(ECO.skin);
+  hudFlash(id ? `${cosOf(id).name} ✓` : `Sin ${COS_SLOTS.find(s => s.id === slot).name.toLowerCase()}`);
+  if (WARD.open) drawWardrobe();
+}
+function buyCos(id) {
+  const c = cosOf(id); if (!c) return;
+  if (ownsCos(id)) return wearCos(c.slot, ECO.wear[c.slot] === id ? '' : id); // tocar otra vez = quitártelo
+  if (!infiniteCoins() && ECO.coins < c.price) { hudFlash(`Te faltan ${c.price - ECO.coins} monedas`); return; }
+  if (!infiniteCoins()) ECO.coins -= c.price;
+  ECO.cos.push(id); saveEco(); coinSound(); renderShop(); PC.dirty = true; wearCos(c.slot, id);
+}
 const owns = (id) => ECO.owned.includes(id);
 const infiniteCoins = () => CHEATS.coins && !!myRole();               // monedas infinitas (mod menu)
 const coinText = () => infiniteCoins() ? '∞' : String(ECO.coins);
@@ -3333,7 +3609,7 @@ document.getElementById('btnPass').addEventListener('click', () => { ensureAudio
 // ---------- Moneda escondida en cada mapa ----------
 const TOKEN_SPOTS = {
   park: [5.5, 5.25, -6.5],     // arriba de la torre más alta
-  city: [19, 12.7, -4],        // en la azotea del edificio más alto
+  city: [35, 12.7, 2],         // en la azotea del edificio más alto
   desert: [0, 4.6, -48.5],     // arriba de la meseta al final de un camino de cuerdas
   lobby: [3.1, 0.15, 3.1],     // en una esquina, detrás de donde apareces
   backrooms: [15, 0.25, -17], level1: [-15, 0.25, 13], level2: [11, 0.25, 23], pool: [-13, 0.25, -13],
@@ -3550,11 +3826,12 @@ function signTex(text, w = 1024, h = 192, bg = 'rgba(0,0,0,0)', fg = '#fff', glo
   const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; return t;
 }
 
-// ---------------- CIUDAD ----------------
-const CITY = { group: new THREE.Group(), colliders: [], spawn: [0, 0, 13], displays: [], posterDone: false };
+// ---------------- CIUDAD: PLAZA COSMÉTICA (centro comercial gigante) ----------------
+const CITY = { group: new THREE.Group(), colliders: [], spawn: [0, 0, 13], displays: [], posterDone: false, keep: new Set() };
 CITY.group.visible = false; scene.add(CITY.group);
 {
   const B = mapBuilder(CITY.group, CITY.colliders);
+  const keep = (m) => { CITY.keep.add(m); return m; };
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(90, 90).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ roughness: 1,
     map: canvasTex(512, 512, (c, w, h) => {
       c.fillStyle = '#4a4d52'; c.fillRect(0, 0, w, h);
@@ -3563,90 +3840,164 @@ CITY.group.visible = false; scene.add(CITY.group);
     }, 6, 6) }));
   B.add(ground);
   const walk = new THREE.MeshStandardMaterial({ color: 0xb9b4aa, roughness: 0.95 });
-  // banquetas
-  B.box(40, 0.15, 3, 0, 0.075, 1, walk); B.box(3, 0.15, 30, -12, 0.075, -10, walk); B.box(3, 0.15, 30, 12, 0.075, -10, walk);
-  // edificios chiquitos (se pueden escalar)
+  B.box(56, 0.15, 5, 0, 0.075, -3.4, walk);                       // banqueta frente a la plaza
+  // edificios chiquitos alrededor (se pueden escalar)
   const winTex = (base) => canvasTex(256, 512, (c, w, h) => {
     c.fillStyle = base; c.fillRect(0, 0, w, h);
     for (let y = 20; y < h - 20; y += 60) for (let x = 20; x < w - 20; x += 60) { c.fillStyle = Math.random() < 0.3 ? '#ffe9a8' : '#2a3a4f'; c.fillRect(x, y, 34, 40); }
   });
-  const BLD = [[-19, -16, 7, 9, 7, '#c0675a'], [-19, -4, 6, 6, 6, '#6a8fbf'], [-19, 8, 7, 11, 6, '#d4a35c'], [19, -16, 7, 7, 7, '#7bb07a'],
-               [19, -4, 6, 12, 6, '#a07ac0'], [19, 8, 7, 8, 6, '#c9c0b0'], [-7, 20, 8, 6, 6, '#e08a6b'], [8, 20, 8, 9, 6, '#5fa8a0']];
+  const BLD = [[-35, -32, 7, 9, 7, '#c0675a'], [-35, -16, 6, 6, 6, '#6a8fbf'], [-35, 2, 7, 11, 6, '#d4a35c'], [35, -32, 7, 7, 7, '#7bb07a'],
+               [35, 2, 6, 12, 6, '#a07ac0'], [35, -16, 7, 8, 6, '#c9c0b0'], [-14, 24, 8, 6, 6, '#e08a6b'], [14, 24, 8, 9, 6, '#5fa8a0']];
   for (const [x, z, w, h, d, col] of BLD) {
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshStandardMaterial({ map: winTex(col), roughness: 0.8 }));
     m.position.set(x, h / 2, z); B.add(m, true);
-    B.box(w + 0.3, 0.3, d + 0.3, x, h + 0.15, z, new THREE.MeshStandardMaterial({ color: 0x444444 })); // azotea
+    B.box(w + 0.3, 0.3, d + 0.3, x, h + 0.15, z, new THREE.MeshStandardMaterial({ color: 0x444444 }));
   }
-  // postes de luz
   const poleM = new THREE.MeshStandardMaterial({ color: 0x30343a, metalness: 0.5, roughness: 0.4 });
-  for (const [x, z] of [[-10, 2.5], [10, 2.5], [-10.5, -18], [10.5, -18], [-4, 9], [4, 9]]) {
+  for (const [x, z] of [[-10, 2.5], [10, 2.5], [-4, 9], [4, 9], [-24, 4], [24, 4]]) {
     B.box(0.15, 4, 0.15, x, 2, z, poleM);
     const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.2, 10, 8), new THREE.MeshBasicMaterial({ color: 0xfff1c4 })); lamp.position.set(x, 4.1, z); B.add(lamp);
   }
-  // un par de coches
-  for (const [x, z, col] of [[-4, 5.5, 0xe53935], [5, 6.5, 0x1e88e5]]) {
+  for (const [x, z, col] of [[-6, 5.5, 0xe53935], [6, 6.5, 0x1e88e5]]) {
     B.box(2.2, 0.7, 1.1, x, 0.45, z, new THREE.MeshStandardMaterial({ color: col, metalness: 0.3, roughness: 0.4 }), true);
     B.box(1.2, 0.5, 1.0, x - 0.2, 1.05, z, new THREE.MeshStandardMaterial({ color: 0x9fd3ff, transparent: true, opacity: 0.7 }), true);
   }
 
-  // ---- TIENDA DE COSMÉTICOS (grande) ----
-  const SX = 8, Z0 = -16, Z1 = -2, WH = 5, T = 0.3;
-  const wallM = new THREE.MeshStandardMaterial({ color: 0xf6d1e8, roughness: 0.8 });
+  // ===== el edificio de la plaza =====
+  const X0 = -26, X1 = 26, Z0 = -48, Z1 = -6, HT = 11, T = 0.4, MZ = 3.2; // MZ = altura del piso de arriba
+  const wallM = new THREE.MeshStandardMaterial({ color: 0xf7e8f2, roughness: 0.85 });
+  const outM = new THREE.MeshStandardMaterial({ color: 0xe9b3cf, roughness: 0.8 });
   const trimM = new THREE.MeshStandardMaterial({ color: 0xc2185b, roughness: 0.5 });
-  const floorM = new THREE.MeshStandardMaterial({ roughness: 0.6, map: canvasTex(256, 256, (c, w, h) => {
-    for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) { c.fillStyle = (x + y) % 2 ? '#fde4f2' : '#ffffff'; c.fillRect(x * 32, y * 32, 32, 32); }
-  }, 8, 7) });
-  const shopFloor = new THREE.Mesh(new THREE.PlaneGeometry(SX * 2, Z1 - Z0).rotateX(-Math.PI / 2), floorM); shopFloor.position.set(0, 0.01, (Z0 + Z1) / 2); B.add(shopFloor);
-  B.box(SX * 2, WH, T, 0, WH / 2, Z0, wallM);                        // fondo
-  for (const sx of [-1, 1]) B.box(T, WH, Z1 - Z0, sx * SX, WH / 2, (Z0 + Z1) / 2, wallM); // lados
-  for (const sx of [-1, 1]) B.box(SX - 3, WH, T, sx * (3 + (SX - 3) / 2), WH / 2, Z1, wallM); // frente (puerta de 6 m)
-  B.box(6, WH - 3.2, T, 0, 3.2 + (WH - 3.2) / 2, Z1, wallM);
-  B.box(SX * 2 + 0.6, 0.35, Z1 - Z0 + 0.6, 0, WH + 0.17, (Z0 + Z1) / 2, trimM); // techo
-  const sign = new THREE.Mesh(new THREE.PlaneGeometry(9, 1.6), new THREE.MeshBasicMaterial({ map: signTex('✨ COSMÉTICOS ✨'), transparent: true }));
-  sign.position.set(0, WH - 0.2, Z1 + 0.2); B.add(sign);
-  for (const [x, z] of [[-4, -6], [4, -6], [-4, -12], [4, -12], [0, -9]]) { const l = new THREE.PointLight(0xffe4f4, 1.4, 9); l.position.set(x, WH - 0.6, z); B.add(l); }
-  // vitrinas con cada skin: foto, nombre/precio y botón para comprar o ponértela
-  const pedM = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3 });
-  SKINS.forEach((sk, i) => {
-    const sx = i < 6 ? -1 : 1, k = i % 6, x = sx * (SX - 0.7), z = Z0 + 1.6 + k * 2.0;
-    B.box(0.9, 0.5, 1.4, x, 0.25, z, pedM, true);
-    const frame = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.25, 1.25), trimM); frame.position.set(sx * (SX - 0.2), 1.25, z); B.add(frame);
-    const poster = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 1.1), new THREE.MeshBasicMaterial({ color: 0xffffff }));
-    poster.position.set(sx * (SX - 0.25), 1.25, z); poster.rotation.y = -sx * Math.PI / 2; B.add(poster);
+  const pillarM = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.4, metalness: 0.1 });
+  const floorM = new THREE.MeshStandardMaterial({ roughness: 0.35, metalness: 0.05, map: canvasTex(256, 256, (c, w, h) => {
+    for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) { c.fillStyle = (x + y) % 2 ? '#fbe3f1' : '#ffffff'; c.fillRect(x * 64, y * 64, 64, 64); }
+    c.strokeStyle = 'rgba(200,150,180,0.5)'; c.lineWidth = 2; for (let i = 0; i <= 256; i += 64) { c.beginPath(); c.moveTo(i, 0); c.lineTo(i, 256); c.stroke(); c.beginPath(); c.moveTo(0, i); c.lineTo(256, i); c.stroke(); }
+  }, 13, 10) });
+  const fl = new THREE.Mesh(new THREE.PlaneGeometry(X1 - X0, Z1 - Z0).rotateX(-Math.PI / 2), floorM); fl.position.set(0, 0.012, (Z0 + Z1) / 2); B.add(fl);
+  B.box(X1 - X0, HT, T, 0, HT / 2, Z0, outM);                                          // pared del fondo
+  for (const sx of [-1, 1]) B.box(T, HT, Z1 - Z0, sx * X1, HT / 2, (Z0 + Z1) / 2, outM);  // lados
+  const door = 10, sideW = (X1 - X0 - door) / 2;
+  for (const sx of [-1, 1]) B.box(sideW, HT, T, sx * (door / 2 + sideW / 2), HT / 2, Z1, outM); // frente con entrada grande
+  B.box(door, HT - 5, T, 0, 5 + (HT - 5) / 2, Z1, outM);
+  B.box(X1 - X0 + 1, 0.4, Z1 - Z0 + 1, 0, HT + 0.2, (Z0 + Z1) / 2, trimM);                // techo
+  const sky = new THREE.Mesh(new THREE.PlaneGeometry(14, 14).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xbfe6ff, transparent: true, opacity: 0.85 }));
+  sky.position.set(0, HT - 0.01, -24); B.add(sky);                                           // tragaluz
+  for (const x of [-18, -6, 6, 18]) for (const z of [-30, -18]) B.box(0.7, HT, 0.7, x, HT / 2, z, pillarM); // columnas
+  const outSign = new THREE.Mesh(new THREE.PlaneGeometry(16, 2.6), new THREE.MeshBasicMaterial({ map: signTex('🛍️ PLAZA COSMÉTICA'), transparent: true }));
+  outSign.position.set(0, 7.6, Z1 + 0.25); B.add(outSign);
+  const inSign = new THREE.Mesh(new THREE.PlaneGeometry(14, 2.2), new THREE.MeshBasicMaterial({ map: signTex('✨ PLAZA COSMÉTICA ✨', 1024, 192, 'rgba(40,10,40,0.6)'), transparent: true, side: THREE.DoubleSide }));
+  inSign.position.set(0, 8.2, -20); B.add(inSign);
+  for (const [x, z] of [[-14, -14], [14, -14], [-14, -34], [14, -34]]) { const l = new THREE.PointLight(0xfff0f8, 1.6, 26); l.position.set(x, HT - 1.2, z); B.add(l); }
+
+  // fuente en medio
+  B.box(6, 0.6, 6, 0, 0.3, -24, pillarM);
+  const water = keep(new THREE.Mesh(new THREE.CylinderGeometry(2.6, 2.6, 0.08, 28), new THREE.MeshStandardMaterial({ color: 0x4fc3f7, transparent: true, opacity: 0.8, roughness: 0.1, metalness: 0.3 })));
+  water.position.set(0, 0.62, -24); B.add(water);
+  B.box(0.8, 2.4, 0.8, 0, 1.2, -24, pillarM);
+  const bowl = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 0.6, 0.4, 24), pillarM); bowl.position.set(0, 2.5, -24); B.add(bowl, true);
+  CITY.water = water;
+
+  // ===== tiendas en las paredes de los lados =====
+  const zone = (label, color, side, za, zb) => {
+    const x = side * (X1 - 0.2), cz = (za + zb) / 2;
+    const rug = new THREE.Mesh(new THREE.PlaneGeometry(6, zb - za).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color, roughness: 0.9, transparent: true, opacity: 0.55 }));
+    rug.position.set(side * (X1 - 3.4), 0.02, cz); B.add(rug);
+    const sg = new THREE.Mesh(new THREE.PlaneGeometry(zb - za - 1, 1.6), new THREE.MeshBasicMaterial({ map: signTex(label, 1024, 192, 'rgba(30,10,30,0.7)', '#fff', '#' + color.toString(16).padStart(6, '0')), transparent: true }));
+    sg.position.set(x - side * 0.05, 4.4, cz); sg.rotation.y = -side * Math.PI / 2; B.add(sg);
+    B.box(0.5, 3.6, 0.5, side * (X1 - 6.4), 1.8, za, trimM); B.box(0.5, 3.6, 0.5, side * (X1 - 6.4), 1.8, zb, trimM); // arcos de la tienda
+    B.box(0.5, 0.5, zb - za + 0.5, side * (X1 - 6.4), 3.6, cz, trimM, false);
+  };
+  const displays = (items, side, za, step, y0 = 0, wallX = X1) => items.forEach((it, i) => {
+    const z = za + i * step, x = side * (wallX - 0.75);
+    const pedM = pillarM;
+    B.box(0.9, 0.5, 1.2, x, y0 + 0.25, z, pedM, true);
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.25, 1.25), trimM); frame.position.set(side * (wallX - 0.25), y0 + 1.3, z); B.add(frame);
+    const poster = keep(new THREE.Mesh(new THREE.PlaneGeometry(1.1, 1.1), new THREE.MeshBasicMaterial({ color: 0xffffff })));
+    poster.position.set(side * (wallX - 0.3), y0 + 1.3, z); poster.rotation.y = -side * Math.PI / 2; B.add(poster);
     const lcv = document.createElement('canvas'); lcv.width = 512; lcv.height = 160;
     const ltex = new THREE.CanvasTexture(lcv); ltex.colorSpace = THREE.SRGBColorSpace;
-    const label = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.375), new THREE.MeshBasicMaterial({ map: ltex, transparent: true }));
-    label.position.set(sx * (SX - 0.25), 2.15, z); label.rotation.y = -sx * Math.PI / 2; B.add(label);
-    const btn = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 0.08, 20), new THREE.MeshStandardMaterial({ color: 0x43a047, emissive: 0x1b5e20, emissiveIntensity: 0.6 }));
-    btn.position.set(x - sx * 0.25, 0.54, z); B.add(btn);
-    CITY.displays.push({ sk, poster, label, lcv, ltex, btn, key: '', cool: 0 });
+    const label = keep(new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.375), new THREE.MeshBasicMaterial({ map: ltex, transparent: true })));
+    label.position.set(side * (wallX - 0.3), y0 + 2.2, z); label.rotation.y = -side * Math.PI / 2; B.add(label);
+    const btn = keep(new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 0.08, 20), new THREE.MeshStandardMaterial({ color: 0xffb300, emissive: 0x332200, emissiveIntensity: 0.6 })));
+    btn.position.set(x - side * 0.25, y0 + 0.54, z); B.add(btn);
+    CITY.displays.push({ ...it, poster, label, lcv, ltex, btn, by: y0 + 0.54, key: '', cool: 0 });
   });
-  // mostrador del pase y tus monedas
-  B.box(2.6, 0.7, 1.0, 0, 0.35, -9, trimM, true);
-  const passBtn = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.2, 0.08, 20), new THREE.MeshStandardMaterial({ color: 0xffc107, emissive: 0x8a5a00, emissiveIntensity: 0.7 }));
-  passBtn.position.set(0, 0.74, -8.75); B.add(passBtn);
+  const C = (slot) => COSMETICS.filter(c => c.slot === slot).map(c => ({ kind: 'cos', item: c }));
+  zone('🎩 SOMBRERERÍA', 0xff7043, -1, -39, -24.6); displays(C('hat'), -1, -38, 1.75);
+  zone('🕶️ ÓPTICA', 0x29b6f6, -1, -22.4, -8.6);     displays(C('glasses'), -1, -21, 2.0);
+  zone('👕 ROPA', 0x66bb6a, 1, -39, -24.6);          displays(C('shirt'), 1, -38, 1.75);
+  zone('🧥 CHAMARRAS', 0xab47bc, 1, -22.4, -8.6);    displays(C('jacket'), 1, -21, 2.0);
+
+  // ===== piso de arriba (al fondo): skins y pase =====
+  const MZD = 8; // fondo del entrepiso
+  B.box(X1 - X0 - 13, 0.3, MZD, 0, MZ - 0.15, Z0 + MZD / 2, pillarM);               // piso (deja huecos para las escaleras)
+  B.box(26, 0.8, 0.15, 0, MZ + 0.4, Z0 + MZD, trimM);                                 // barandal (deja libres las escaleras)
+  for (const sx of [-1, 1]) { // escaleras a los lados
+    const sxc = sx * (X1 - 3.25);
+    B.box(6.5, 0.3, MZD, sxc, MZ - 0.15, Z0 + MZD / 2, pillarM);
+    for (let k = 0; k < 11; k++) B.box(3, (k + 1) * (MZ / 11), 0.8, sx * (X1 - 9.5), (k + 1) * (MZ / 11) / 2, Z0 + MZD + 8.2 - k * 0.8, pillarM);
+  }
+  const mzSign = new THREE.Mesh(new THREE.PlaneGeometry(10, 1.5), new THREE.MeshBasicMaterial({ map: signTex('🐾 SKINS · ⭐ PASE', 1024, 192, 'rgba(30,10,30,0.7)', '#fff', '#ffd54a'), transparent: true }));
+  mzSign.position.set(0, MZ + 4.6, Z0 + 0.3); B.add(mzSign);
+  // skins en la pared del fondo, arriba
+  SKINS.forEach((sk, i) => {
+    const x = -16.5 + i * 3.0, z = Z0 + 0.75, y0 = MZ;
+    B.box(1.2, 0.5, 0.9, x, y0 + 0.25, z + 0.3, pillarM, true);
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(1.25, 1.25, 0.08), trimM); frame.position.set(x, y0 + 1.3, Z0 + 0.25); B.add(frame);
+    const poster = keep(new THREE.Mesh(new THREE.PlaneGeometry(1.1, 1.1), new THREE.MeshBasicMaterial({ color: 0xffffff }))); poster.position.set(x, y0 + 1.3, Z0 + 0.3); B.add(poster);
+    const lcv = document.createElement('canvas'); lcv.width = 512; lcv.height = 160;
+    const ltex = new THREE.CanvasTexture(lcv); ltex.colorSpace = THREE.SRGBColorSpace;
+    const label = keep(new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.375), new THREE.MeshBasicMaterial({ map: ltex, transparent: true }))); label.position.set(x, y0 + 2.2, Z0 + 0.3); B.add(label);
+    const btn = keep(new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 0.08, 20), new THREE.MeshStandardMaterial({ color: 0x43a047, emissive: 0x1b5e20, emissiveIntensity: 0.6 })));
+    btn.position.set(x, y0 + 0.54, z + 0.55); B.add(btn);
+    CITY.displays.push({ kind: 'skin', item: sk, sk, poster, label, lcv, ltex, btn, by: y0 + 0.54, key: '', cool: 0 });
+  });
+  // mostrador del pase (arriba, en medio) y tus monedas
+  B.box(2.6, 0.7, 1.0, 0, MZ + 0.35, Z0 + 5.2, trimM, true);
+  const passBtn = keep(new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.2, 0.08, 20), new THREE.MeshStandardMaterial({ color: 0xffc107, emissive: 0x8a5a00, emissiveIntensity: 0.7 })));
+  passBtn.position.set(0, MZ + 0.74, Z0 + 5.45); B.add(passBtn);
   CITY.passBtn = { btn: passBtn, cool: 0 };
   CITY.coinCv = document.createElement('canvas'); CITY.coinCv.width = 1024; CITY.coinCv.height = 256;
   CITY.coinTex = new THREE.CanvasTexture(CITY.coinCv); CITY.coinTex.colorSpace = THREE.SRGBColorSpace;
-  const coinSign = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 0.8), new THREE.MeshBasicMaterial({ map: CITY.coinTex, transparent: true }));
-  coinSign.position.set(0, 1.6, -9.6); B.add(coinSign);
-  // podio central: tu propia skin girando (espejo)
-  B.box(1.2, 0.4, 1.2, 0, 0.2, -13.5, pedM, true);
+  const coinSign = keep(new THREE.Mesh(new THREE.PlaneGeometry(3.2, 0.8), new THREE.MeshBasicMaterial({ map: CITY.coinTex, transparent: true, side: THREE.DoubleSide })));
+  coinSign.position.set(0, MZ + 1.7, Z0 + 4.6); B.add(coinSign);
+  // espejo: tu mono con tu look, girando (frente a la fuente)
+  B.box(1.4, 0.4, 1.4, 0, 0.2, -15.5, pillarM, true);
+  const lookSign = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 0.6), new THREE.MeshBasicMaterial({ map: signTex('🪞 TU LOOK', 1024, 256, 'rgba(30,10,30,0.7)'), transparent: true, side: THREE.DoubleSide }));
+  lookSign.position.set(0, 3.0, -15.5); B.add(lookSign);
   makePortal({ add: (m) => B.add(m), map: 'city' }, 0, 0, 16, 0, '🌳 PARQUE', 0x81c784, 'park');
+  // optimizar: juntar lo que no se mueve en pocas piezas por material
+  {
+    const byMat = new Map();
+    for (const m of [...CITY.group.children]) {
+      if (!m.isMesh || CITY.keep.has(m) || m.material.transparent) continue;
+      m.updateMatrixWorld(true);
+      let g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
+      g.applyMatrix4(m.matrixWorld);
+      for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k);
+      if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
+      (byMat.get(m.material) || byMat.set(m.material, []).get(m.material)).push(g);
+      CITY.group.remove(m);
+    }
+    for (const [mat, geos] of byMat) { const merged = mergeGeometries(geos, false); if (merged) CITY.group.add(new THREE.Mesh(merged, mat)); geos.forEach(g => g.dispose()); }
+  }
 }
-function renderSkinPosters() { // una "foto" de cada skin (se dibuja una vez, en la GPU)
+function renderSkinPosters() { // una "foto" de cada skin y cosmético (se dibujan una vez, en la GPU)
   if (CITY.posterDone) return;
   CITY.posterDone = true;
   const tmp = new THREE.Scene(); tmp.background = new THREE.Color(0xffe3f3);
   tmp.add(new THREE.HemisphereLight(0xffffff, 0x886677, 1.6)); const dl = new THREE.DirectionalLight(0xffffff, 1.4); dl.position.set(1, 2, 2); tmp.add(dl);
-  const cam = new THREE.PerspectiveCamera(30, 1, 0.05, 10); cam.position.set(0, 0.05, 1.45); cam.lookAt(0, -0.02, 0);
+  const cam = new THREE.PerspectiveCamera(30, 1, 0.05, 10);
   const prev = renderer.getRenderTarget(), xrOn = renderer.xr.enabled;
   renderer.xr.enabled = false;
   for (const d of CITY.displays) {
-    const g = buildGorilla(myColor, d.sk.id);
+    const isCos = d.kind === 'cos', slot = isCos ? d.item.slot : '';
+    const g = isCos ? buildGorilla(myColor, 'gorila', { [slot]: d.item.id }) : buildGorilla(myColor, d.item.id);
     tmp.add(g.root, ...g.arms, ...g.hands);
     const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI + 0.35);
     poseGorilla(g, new THREE.Vector3(0, 0.2, 0), q, [new THREE.Vector3(-0.26, -0.28, 0.12), new THREE.Vector3(0.26, -0.28, 0.12)], null, [0.3, 0.3, 0.3, 0.3, 0.3, 0.3]);
+    if (slot === 'hat' || slot === 'glasses') { cam.position.set(0.05, 0.28, 0.78); cam.lookAt(0, 0.24, 0); }
+    else { cam.position.set(0, 0.05, 1.45); cam.lookAt(0, -0.02, 0); }
     const rt = new THREE.WebGLRenderTarget(256, 256); rt.texture.colorSpace = THREE.SRGBColorSpace;
     renderer.setRenderTarget(rt); renderer.render(tmp, cam);
     d.poster.material.map = rt.texture; d.poster.material.needsUpdate = true;
@@ -3654,28 +4005,31 @@ function renderSkinPosters() { // una "foto" de cada skin (se dibuja una vez, en
   }
   renderer.setRenderTarget(prev); renderer.xr.enabled = xrOn;
 }
-let cityMirror = null, cityMirrorSkin = '';
+let cityMirror = null, cityMirrorKey = '';
 function updateCity() {
   if (currentMap !== 'city') return;
   renderSkinPosters();
+  if (CITY.water) CITY.water.material.opacity = 0.75 + Math.sin(elapsed * 2) * 0.06;
   for (const d of CITY.displays) {
-    const owned = owns(d.sk.id), on = ECO.skin === d.sk.id;
+    const isCos = d.kind === 'cos', it = d.item;
+    const owned = isCos ? ownsCos(it.id) : owns(it.id), on = isCos ? ECO.wear[it.slot] === it.id : ECO.skin === it.id;
     const key = `${owned}|${on}|${ECO.pass}|${infiniteCoins()}`;
     if (key !== d.key) {
       d.key = key;
       const c = d.lcv.getContext('2d'); c.clearRect(0, 0, 512, 160);
       c.fillStyle = 'rgba(30,10,30,0.85)'; c.beginPath(); c.roundRect ? c.roundRect(4, 4, 504, 152, 24) : c.rect(4, 4, 504, 152); c.fill();
-      c.textAlign = 'center'; c.fillStyle = '#fff'; c.font = 'bold 56px system-ui, sans-serif'; c.fillText(d.sk.name, 256, 64);
-      c.font = 'bold 40px system-ui, sans-serif';
-      c.fillStyle = on ? '#81c784' : owned ? '#90caf9' : d.sk.pass ? '#ffd54a' : '#ffe082';
-      c.fillText(on ? '✓ PUESTA' : owned ? 'TUYA · toca el botón' : d.sk.pass ? '⭐ con el pase' : `🪙 ${d.sk.price}`, 256, 126);
+      c.textAlign = 'center'; c.fillStyle = '#fff'; c.font = `bold ${it.name.length > 16 ? 40 : 52}px system-ui, sans-serif`; c.fillText(it.name, 256, 64);
+      c.font = 'bold 38px system-ui, sans-serif';
+      c.fillStyle = on ? '#81c784' : owned ? '#90caf9' : it.pass ? '#ffd54a' : '#ffe082';
+      c.fillText(on ? (isCos ? '✓ PUESTO · toca = quitar' : '✓ PUESTA') : owned ? 'TUYO · toca el botón' : it.pass ? '⭐ con el pase' : `🪙 ${it.price}`, 256, 126);
       d.ltex.needsUpdate = true;
       d.btn.material.color.setHex(on ? 0x2e7d32 : owned ? 0x1e88e5 : 0xffb300);
     }
     if (elapsed > d.cool && (handWorld[0].distanceTo(d.btn.position) < 0.2 || handWorld[1].distanceTo(d.btn.position) < 0.2)) {
-      d.cool = elapsed + 1; pcClick(); haptic(1, 0.5, 40); buySkin(d.sk.id); renderShop(); PC.dirty = true;
+      d.cool = elapsed + 1; pcClick(); haptic(1, 0.5, 40);
+      if (isCos) buyCos(it.id); else { buySkin(it.id); renderShop(); PC.dirty = true; }
     }
-    d.btn.position.y = 0.54 - (elapsed < d.cool - 0.8 ? 0.03 : 0);
+    d.btn.position.y = d.by - (elapsed < d.cool - 0.8 ? 0.03 : 0);
   }
   const pb = CITY.passBtn;
   if (elapsed > pb.cool && (handWorld[0].distanceTo(pb.btn.position) < 0.22 || handWorld[1].distanceTo(pb.btn.position) < 0.22)) { pb.cool = elapsed + 1; pcClick(); buyPass(); }
@@ -3688,16 +4042,17 @@ function updateCity() {
     c.fillStyle = '#fff'; c.font = 'bold 54px system-ui, sans-serif'; c.fillText(ECO.pass ? '⭐ Ya tienes el pase' : `⭐ Pase: ${CONFIG.passPrice} (botón dorado)`, 512, 200);
     CITY.coinTex.needsUpdate = true;
   }
-  // tu skin en el podio, girando
-  if (cityMirrorSkin !== ECO.skin) {
+  // tu look en el espejo, girando
+  const mk = ECO.skin + '|' + cosKey(ECO.wear);
+  if (cityMirrorKey !== mk) {
     if (cityMirror) { CITY.group.remove(cityMirror.root, ...cityMirror.arms, ...cityMirror.hands); cityMirror.mats.forEach(m => m.dispose()); }
-    cityMirror = buildGorilla(myColor, ECO.skin); cityMirrorSkin = ECO.skin; cityMirror.size = 1.6;
+    cityMirror = buildGorilla(myColor, ECO.skin, ECO.wear); cityMirrorKey = mk; cityMirror.size = 2.2;
     CITY.group.add(cityMirror.root, ...cityMirror.arms, ...cityMirror.hands);
   }
   const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), elapsed * 0.8);
-  const h = new THREE.Vector3(0, 0.4 + 0.45 * 1.6, -13.5);
-  const r = new THREE.Vector3(0.35, 0, 0.1).applyQuaternion(q), l = new THREE.Vector3(-0.35, 0, 0.1).applyQuaternion(q);
-  poseGorilla(cityMirror, h, q, [h.clone().add(l).setY(0.45), h.clone().add(r).setY(0.45)], null, [0.3, 0.3, 0.3, 0.3, 0.3, 0.3]);
+  const h = new THREE.Vector3(0, 0.4 + 0.45 * 2.2, -15.5);
+  const r = new THREE.Vector3(0.45, 0, 0.12).applyQuaternion(q), l = new THREE.Vector3(-0.45, 0, 0.12).applyQuaternion(q);
+  poseGorilla(cityMirror, h, q, [h.clone().add(l).setY(0.55), h.clone().add(r).setY(0.55)], null, [0.3, 0.3, 0.3, 0.3, 0.3, 0.3]);
 }
 
 // ---------------- DESIERTO ----------------
@@ -4430,6 +4785,7 @@ function loop() {
   updateMonsterMode();
   updateModTools();
   updateModTablet();
+  updateWardrobe();
   updateOwner(dt);
   updateSkyText(dt);
   updateTacos(dt);
