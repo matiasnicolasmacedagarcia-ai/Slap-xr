@@ -103,7 +103,7 @@
 <body>
 
 <div id="ui">
-  <h1>SLAP TAG <span>XR</span> <small style="font-size:11px;color:#8a93a3">v59</small></h1>
+  <h1>SLAP TAG <span>XR</span> <small style="font-size:11px;color:#8a93a3">v60</small></h1>
   <input id="nameInput" placeholder="Tu nombre" maxlength="16" autocomplete="off" style="text-transform:none">
   <input id="roomInput" placeholder="Código de sala (ej. mono42)" maxlength="20" autocomplete="off">
   <div class="row">
@@ -202,6 +202,9 @@ const CONFIG = {
   videoHeight: 480,
   videoFps: 24,
   videoMaxSeconds: 180,
+  hauntCodes: { sabana: 'sabana', estatico: 'estatico' }, // código de sala → fantasma (puedes cambiar los códigos aquí)
+  screamers: true,              // sustos con cara y grito en las salas embrujadas
+  screamerVolume: 0.7,
   lipSync: true,                // la boca del mono se abre con tu voz (usa el micrófono)
   voiceQuietDb: -58,            // volumen (dB) a partir del cual la boca empieza a abrirse
   voiceLoudDb: -14,             // volumen (dB) con el que la boca se abre toda (gritando)
@@ -2123,7 +2126,7 @@ function drawHUD() {
   if (elapsed < hudNext) return;
   hudNext = elapsed + 0.15;
   const players = 1 + [...remotes.keys()].filter(k => k !== 'dummy').length;
-  const l0 = `v59 · ${roleIcon(myRole())}${ID.name} · 🪙${coinText()} · `;
+  const l0 = `v60 · ${roleIcon(myRole())}${ID.name} · 🪙${coinText()} · `;
   const l1 = l0 + (roomCode ? `Sala: ${roomCode}  ·  Jugadores: ${players}` : 'Sin sala (modo solo)');
   let l2 = `Vel: ${loco.vel.length().toFixed(1)} m/s  ${loco.touching[0] || loco.touching[1] ? '· agarrado' : ''}`;
   if (GAME.active) {
@@ -2321,7 +2324,7 @@ ui.create.addEventListener('click', createRoom);
 /* ---------- Auto-actualización ----------
    GitHub Pages y el navegador del Quest guardan versiones viejas de la página.
    Al abrir (y cada minuto fuera de VR) revisamos si hay una versión más nueva y recargamos. */
-const MY_VERSION = 59;
+const MY_VERSION = 60;
 async function checkUpdate() {
   if (renderer.xr.isPresenting) return;
   try {
@@ -3214,6 +3217,166 @@ function updateNullMode(dt) {
 }
 let FORCE_NULL = false; // pruebas: añade #null al link para verlo sin sala
 try { if (location.hash === '#null') FORCE_NULL = true; } catch (_) {}
+
+/* ============================================================================
+   SALAS EMBRUJADAS (fantasmas originales de Slap Tag XR) + SCREAMERS
+   Código "sabana"   → La Sábana: un fantasma de sábana con boca cosida que flota hacia ti.
+   Código "estatico" → El Estático: una figura hecha de estática de tele que se teletransporta.
+   Al entrar a la sala te sale un screamer (cara + grito), y si el fantasma te alcanza, otro.
+   ========================================================================== */
+const HAUNT = { kind: '', group: new THREE.Group(), shownSlot: -1, until: 0, start: 0, rush: false, screamAt: 0, screamUntil: 0, hopNext: 0 };
+HAUNT.group.visible = false; scene.add(HAUNT.group);
+// --- La Sábana ---
+HAUNT.sabana = new THREE.Group();
+{
+  const sheetGeo = new THREE.CylinderGeometry(0.2, 0.42, 1.2, 24, 6, true);
+  const pos = sheetGeo.attributes.position; // orilla de abajo ondulada
+  for (let i = 0; i < pos.count; i++) { const y = pos.getY(i); if (y < -0.55) pos.setY(i, y + Math.sin(Math.atan2(pos.getZ(i), pos.getX(i)) * 7) * 0.06); }
+  sheetGeo.computeVertexNormals();
+  const sheetM = new THREE.MeshStandardMaterial({ color: 0xf1efe8, roughness: 0.9, transparent: true, opacity: 0.92, side: THREE.DoubleSide, fog: false });
+  HAUNT.sheetMat = sheetM;
+  const body = new THREE.Mesh(sheetGeo, sheetM); body.position.y = 0.6;
+  const top = new THREE.Mesh(new THREE.SphereGeometry(0.2, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2), sheetM); top.position.y = 1.2;
+  const holeM = new THREE.MeshBasicMaterial({ color: 0x050505, fog: false });
+  const e1 = new THREE.Mesh(new THREE.SphereGeometry(0.045, 12, 8), holeM); e1.scale.set(1, 1.4, 0.4); e1.position.set(-0.07, 1.16, -0.19);
+  const e2 = e1.clone(); e2.position.x = 0.07;
+  const stitchM = new THREE.MeshBasicMaterial({ color: 0x3a1010, fog: false });
+  const mouth = new THREE.Group(); mouth.position.set(0, 1.03, -0.2);
+  mouth.add(new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.008, 0.01), stitchM));
+  for (let k = -3; k <= 3; k++) { const st = new THREE.Mesh(new THREE.BoxGeometry(0.006, 0.035, 0.01), stitchM); st.position.x = k * 0.02; mouth.add(st); } // boca cosida
+  HAUNT.sabana.add(body, top, e1, e2, mouth);
+  HAUNT.sabana.visible = false; scene.add(HAUNT.sabana);
+}
+// --- El Estático ---
+HAUNT.staticTex = (() => { const cv = document.createElement('canvas'); cv.width = 64; cv.height = 64; const t = new THREE.CanvasTexture(cv); t.magFilter = THREE.NearestFilter; t.userData.cv = cv; return t; })();
+function drawStatic() {
+  const cv = HAUNT.staticTex.userData.cv, c = cv.getContext('2d'), img = c.createImageData(64, 64);
+  for (let i = 0; i < 64 * 64; i++) { const v = Math.random() < 0.5 ? 15 : 220 + Math.random() * 35; img.data[i * 4] = img.data[i * 4 + 1] = img.data[i * 4 + 2] = v; img.data[i * 4 + 3] = 255; }
+  c.putImageData(img, 0, 0); HAUNT.staticTex.needsUpdate = true;
+}
+HAUNT.estatico = new THREE.Group();
+{
+  const m = new THREE.MeshBasicMaterial({ map: HAUNT.staticTex, fog: false });
+  const box = (w, h, d, x, y, z) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); b.position.set(x, y, z); HAUNT.estatico.add(b); return b; };
+  box(0.32, 0.55, 0.2, 0, 0.95, 0);            // torso
+  box(0.26, 0.28, 0.24, 0, 1.43, 0);           // cabeza
+  HAUNT.estArms = [box(0.08, 0.7, 0.08, -0.22, 0.85, 0), box(0.08, 0.7, 0.08, 0.22, 0.85, 0)];
+  box(0.1, 0.62, 0.1, -0.09, 0.32, 0); box(0.1, 0.62, 0.1, 0.09, 0.32, 0);
+  const eyeM = new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false });
+  for (const sx of [-1, 1]) { const e = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.02, 0.01), eyeM); e.position.set(sx * 0.06, 1.46, -0.125); HAUNT.estatico.add(e); }
+  HAUNT.estatico.visible = false; scene.add(HAUNT.estatico);
+}
+// --- screamer: una cara que te salta enfrente ---
+HAUNT.face = (() => {
+  const cv = document.createElement('canvas'); cv.width = 512; cv.height = 512; const c = cv.getContext('2d');
+  const g = c.createRadialGradient(256, 256, 60, 256, 256, 300); g.addColorStop(0, '#1a0000'); g.addColorStop(1, '#000000');
+  c.fillStyle = g; c.fillRect(0, 0, 512, 512);
+  c.fillStyle = '#d9d2c5'; c.beginPath(); c.ellipse(256, 250, 175, 220, 0, 0, 6.3); c.fill();                 // cara pálida
+  c.fillStyle = '#000'; for (const ex of [180, 332]) { c.beginPath(); c.ellipse(ex, 200, 52, 72, ex < 256 ? 0.25 : -0.25, 0, 6.3); c.fill(); }
+  c.fillStyle = '#ff2020'; for (const ex of [184, 328]) { c.beginPath(); c.arc(ex, 210, 7, 0, 6.3); c.fill(); } // puntitos rojos
+  c.fillStyle = '#000'; c.beginPath(); c.ellipse(256, 375, 70, 95, 0, 0, 6.3); c.fill();                    // boca enorme gritando
+  c.fillStyle = '#e8e0d0'; for (let k = -3; k <= 3; k++) { c.beginPath(); c.moveTo(256 + k * 18 - 8, 292); c.lineTo(256 + k * 18 + 8, 292); c.lineTo(256 + k * 18, 318); c.fill(); }
+  c.strokeStyle = 'rgba(80,0,0,0.6)'; c.lineWidth = 3; for (let k = 0; k < 14; k++) { c.beginPath(); c.moveTo(Math.random() * 512, Math.random() * 512); c.lineTo(Math.random() * 512, Math.random() * 512); c.stroke(); }
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace;
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.5), new THREE.MeshBasicMaterial({ map: t, depthTest: false, depthWrite: false, transparent: true, fog: false }));
+  mesh.renderOrder = 9999; mesh.position.set(0, 0, -0.28); mesh.visible = false; camera.add(mesh);
+  return mesh;
+})();
+function screamSound() {
+  if (!CONFIG.sound || !actx) return;
+  const t = actx.currentTime, dur = 1.3;
+  const len = Math.floor(actx.sampleRate * dur), b = actx.createBuffer(1, len, actx.sampleRate), d = b.getChannelData(0);
+  for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 1.5);
+  const n = actx.createBufferSource(); n.buffer = b;
+  const bp = actx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.setValueAtTime(2400, t); bp.frequency.exponentialRampToValueAtTime(700, t + dur); bp.Q.value = 2;
+  const o = actx.createOscillator(); o.type = 'sawtooth'; o.frequency.setValueAtTime(1100, t); o.frequency.exponentialRampToValueAtTime(220, t + dur);
+  const o2 = actx.createOscillator(); o2.type = 'square'; o2.frequency.setValueAtTime(1170, t); o2.frequency.exponentialRampToValueAtTime(180, t + dur);
+  const gn = actx.createGain(); gn.gain.setValueAtTime(0.0001, t); gn.gain.exponentialRampToValueAtTime(CONFIG.screamerVolume, t + 0.02); gn.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  n.connect(bp).connect(gn); o.connect(gn); o2.connect(gn); gn.connect(actx.destination);
+  n.start(t); o.start(t); o2.start(t); o.stop(t + dur); o2.stop(t + dur);
+}
+function screamer() {
+  if (!CONFIG.screamers) return;
+  HAUNT.screamUntil = elapsed + 1.1; HAUNT.face.visible = true;
+  screamSound(); haptic(0, 1, 400); haptic(1, 1, 400);
+}
+function staticBurst() {
+  if (!CONFIG.sound || !actx) return;
+  const t = actx.currentTime, len = Math.floor(actx.sampleRate * 0.25), b = actx.createBuffer(1, len, actx.sampleRate), d = b.getChannelData(0);
+  for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+  const src = actx.createBufferSource(); src.buffer = b; const g = actx.createGain(); g.gain.value = 0.18;
+  src.connect(g).connect(actx.destination); src.start(t);
+}
+function setHaunt(kind) {
+  HAUNT.kind = kind; HAUNT.group.visible = !!kind;
+  HAUNT.sabana.visible = false; HAUNT.estatico.visible = false; HAUNT.face.visible = false; HAUNT.sabana.userData.on = HAUNT.estatico.userData.on = false;
+  if (kind) {
+    HAUNT.hemi = HAUNT.hemi || [hemi.color.getHex(), hemi.groundColor.getHex(), hemi.intensity];
+    if (kind === 'sabana') { hemi.color.setHex(0x8a86a8); hemi.groundColor.setHex(0x14121c); hemi.intensity = 0.55; }
+    else { hemi.color.setHex(0x6c88b8); hemi.groundColor.setHex(0x05070d); hemi.intensity = 0.45; }
+    HAUNT.screamAt = elapsed + 2 + Math.random() * 3; // screamer poco después de entrar
+    hudFlash(kind === 'sabana' ? '👻 Algo te está mirando…' : '📺 …la señal se está perdiendo…');
+  } else {
+    if (HAUNT.hemi) { hemi.color.setHex(HAUNT.hemi[0]); hemi.groundColor.setHex(HAUNT.hemi[1]); hemi.intensity = HAUNT.hemi[2]; HAUNT.hemi = null; }
+    setMap(currentMap);
+  }
+}
+const _hg = new THREE.Vector3(), _hf = new THREE.Vector3(), _hv = new THREE.Vector3();
+function updateHaunt(dt) {
+  const want = CONFIG.hauntCodes[roomCode] || FORCE_HAUNT || '';
+  if (want !== HAUNT.kind && !NULLM.on) setHaunt(want);
+  // la cara del screamer tiembla y desaparece
+  if (HAUNT.face.visible) {
+    HAUNT.face.position.set((Math.random() - 0.5) * 0.02, (Math.random() - 0.5) * 0.02, -0.28 + Math.sin(elapsed * 60) * 0.01);
+    HAUNT.face.scale.setScalar(1 + Math.random() * 0.08);
+    if (elapsed > HAUNT.screamUntil) HAUNT.face.visible = false;
+  }
+  if (!HAUNT.kind) return;
+  if (HAUNT.screamAt && elapsed > HAUNT.screamAt) { HAUNT.screamAt = 0; screamer(); }
+  const sab = HAUNT.kind === 'sabana';
+  // ambiente: noche con niebla (y parpadeos de luz en El Estático)
+  if (!RAINBOW.on) {
+    if (sab) scene.background.setRGB(0.06, 0.055, 0.09); else scene.background.setRGB(0.02, 0.03, 0.06 + (Math.random() < 0.04 ? 0.1 : 0));
+    scene.fog.color.copy(scene.background); scene.fog.near = 2.5; scene.fog.far = sab ? 26 : 20;
+  }
+  if (!sab) { hemi.intensity = Math.random() < 0.03 ? 0.05 : 0.45; if (Math.floor(elapsed * 15) !== HAUNT.lastStatic) { HAUNT.lastStatic = Math.floor(elapsed * 15); drawStatic(); } }
+  const head = _hg.copy(rig.position).add(headL);
+  const G = sab ? HAUNT.sabana : HAUNT.estatico;
+  // aparece de la nada (todos en la sala lo ven más o menos a la vez)
+  const P = sab ? 16 : 13, base = sab ? 101 : 202;
+  const now = Date.now() / 1000, slot = Math.floor(now / P), off = nullRand(slot + base) * (P - 5);
+  if (slot !== HAUNT.shownSlot && now - slot * P >= off && nullRand(slot + base + 0.5) < 0.75) {
+    HAUNT.shownSlot = slot; HAUNT.rush = nullRand(slot + base + 0.25) < 0.4;
+    _hf.set(0, 0, -1).applyQuaternion(camera.quaternion); _hf.y = 0; if (_hf.lengthSq() < 1e-4) _hf.set(0, 0, -1); _hf.normalize();
+    _hf.applyAxisAngle(UP, (nullRand(slot + base + 0.75) - 0.5) * 2.2);
+    const d = HAUNT.rush ? 7 : 4 + nullRand(slot + base + 0.9) * 3;
+    G.position.set(rig.position.x + _hf.x * d, rig.position.y, rig.position.z + _hf.z * d);
+    HAUNT.start = elapsed; HAUNT.until = elapsed + (HAUNT.rush ? 4 : 3.5 + nullRand(slot + base + 0.1) * 2); HAUNT.hopNext = elapsed + 0.4;
+    G.visible = true; G.userData.on = true; if (sab) ghostSound(false); else staticBurst();
+  }
+  if (!G.userData.on) return;
+  G.lookAt(head.x, G.position.y, head.z); G.rotateY(Math.PI);
+  _hv.set(head.x - G.position.x, 0, head.z - G.position.z); const dist = _hv.length();
+  if (sab) {
+    G.position.y = rig.position.y + 0.15 + Math.sin(elapsed * 1.8) * 0.08; // flota
+    G.rotation.z = Math.sin(elapsed * 1.3) * 0.12;
+    if (HAUNT.rush && dist > 0.7) G.position.addScaledVector(_hv.normalize(), Math.min(dist - 0.7, dt * 2.4));
+    HAUNT.sheetMat.opacity = Math.min(0.92, (elapsed - HAUNT.start) * 1.5) * (Math.random() < 0.05 ? 0.4 : 1);
+  } else {
+    G.position.y = rig.position.y;
+    if (elapsed > HAUNT.hopNext) { // se teletransporta a saltos
+      HAUNT.hopNext = elapsed + 0.35 + Math.random() * 0.3;
+      if (HAUNT.rush && dist > 0.8) { G.position.addScaledVector(_hv.normalize(), Math.min(dist - 0.8, 1.3)); staticBurst(); }
+      G.position.x += (Math.random() - 0.5) * 0.15; G.position.z += (Math.random() - 0.5) * 0.15;
+    }
+    HAUNT.estArms[0].rotation.x = Math.sin(elapsed * 20) * 0.3; HAUNT.estArms[1].rotation.x = -Math.sin(elapsed * 23) * 0.3;
+    G.visible = Math.random() > 0.08; // parpadea
+  }
+  if (HAUNT.rush && dist < 1.0 && elapsed > HAUNT.screamUntil + 1) { screamer(); HAUNT.until = elapsed + 0.2; } // ¡te alcanzó!
+  if (elapsed > HAUNT.until) { HAUNT.sabana.visible = HAUNT.estatico.visible = false; HAUNT.sabana.userData.on = HAUNT.estatico.userData.on = false; }
+}
+let FORCE_HAUNT = '';
+try { const hm = location.hash.match(/#embrujo=(\w+)/); if (hm) FORCE_HAUNT = hm[1]; } catch (_) {}
 
 /* ============================================================================
    LIVE CAM (cámara en vivo)
@@ -4845,6 +5008,7 @@ function loop() {
   updateTacos(dt);
   if (TABLET.open && TABLET.page === 'kbd' && elapsed > (TABLET.blink || 0)) { TABLET.blink = elapsed + 0.5; drawTablet(); }
   updateNullMode(dt);
+  updateHaunt(dt);
   updateVoice(dt);
   updatePhotoCam(dt);
   updateRainbow();
