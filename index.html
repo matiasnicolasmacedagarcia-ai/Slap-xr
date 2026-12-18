@@ -103,7 +103,7 @@
 <body>
 
 <div id="ui">
-  <h1>SLAP TAG <span>XR</span> <small style="font-size:11px;color:#8a93a3">v68</small></h1>
+  <h1>SLAP TAG <span>XR</span> <small style="font-size:11px;color:#8a93a3">v69</small></h1>
   <input id="nameInput" placeholder="Tu nombre" maxlength="16" autocomplete="off" style="text-transform:none">
   <input id="roomInput" placeholder="Código de sala (ej. mono42)" maxlength="20" autocomplete="off">
   <div class="row">
@@ -203,7 +203,7 @@ const CONFIG = {
   videoFps: 24,
   videoMaxSeconds: 180,
   musicVolume: 0.55,            // volumen de la música del bosque
-  musicBpm: 116,                // velocidad de la música (relajada, con swing)
+  musicBpm: 108,                // velocidad de la música (tranquila)
   hauntCodes: { sabana: 'sabana', estatico: 'estatico' }, // código de sala → fantasma (puedes cambiar los códigos aquí)
   screamers: true,              // sustos con cara y grito en las salas embrujadas
   screamerVolume: 0.7,
@@ -2252,7 +2252,7 @@ function drawHUD() {
   if (elapsed < hudNext) return;
   hudNext = elapsed + 0.15;
   const players = 1 + [...remotes.keys()].filter(k => k !== 'dummy').length;
-  const l0 = `v68 · ${roleIcon(myRole())}${ID.name} · 🪙${coinText()} · `;
+  const l0 = `v69 · ${roleIcon(myRole())}${ID.name} · 🪙${coinText()} · `;
   const l1 = l0 + (roomCode ? `Sala: ${roomCode}  ·  Jugadores: ${players}` : 'Sin sala (modo solo)');
   let l2 = `Vel: ${loco.vel.length().toFixed(1)} m/s  ${loco.touching[0] || loco.touching[1] ? '· agarrado' : ''}`;
   if (GAME.active) {
@@ -2450,7 +2450,7 @@ ui.create.addEventListener('click', createRoom);
 /* ---------- Auto-actualización ----------
    GitHub Pages y el navegador del Quest guardan versiones viejas de la página.
    Al abrir (y cada minuto fuera de VR) revisamos si hay una versión más nueva y recargamos. */
-const MY_VERSION = 68;
+const MY_VERSION = 69;
 async function checkUpdate() {
   if (renderer.xr.isPresenting) return;
   try {
@@ -3789,8 +3789,17 @@ function mTone(t, f, dur, type, vol, attack = 0.005, dest) {
   g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + attack); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
   o.connect(g).connect(dest || MUSIC.out); o.start(t); o.stop(t + dur + 0.05);
 }
-function ePiano(t, f, dur, vol) { mTone(t, f, dur, 'sine', vol, 0.006); mTone(t, f * 2, dur * 0.35, 'sine', vol * 0.25, 0.003); mTone(t, f * 7.1, 0.05, 'sine', vol * 0.06, 0.002); } // piano eléctrico suave
+function ePiano(t, f, dur, vol) { mTone(t, f, dur, 'sine', vol, 0.012); mTone(t, f * 2, dur * 0.35, 'sine', vol * 0.18, 0.008); } // piano eléctrico suave
 function celesta(t, f, vol) { mTone(t, f, 0.45, 'sine', vol, 0.004); mTone(t, f * 2, 0.25, 'sine', vol * 0.3, 0.003); mTone(t, f * 3, 0.1, 'triangle', vol * 0.12, 0.002); } // melodía tipo cajita
+function softLead(t, f, dur, vol) { // piano suave y redondo, en registro medio (sin agudos)
+  const o = actx.createOscillator(), o2 = actx.createOscillator(), g = actx.createGain(), lp = actx.createBiquadFilter();
+  o.type = 'triangle'; o2.type = 'sine'; o.frequency.setValueAtTime(f, t); o2.frequency.setValueAtTime(f * 2, t);
+  lp.type = 'lowpass'; lp.frequency.setValueAtTime(2400, t); lp.frequency.exponentialRampToValueAtTime(900, t + dur);
+  const g2 = actx.createGain(); g2.gain.value = 0.2;
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.012); g.gain.exponentialRampToValueAtTime(vol * 0.45, t + 0.25); g.gain.exponentialRampToValueAtTime(0.0001, t + Math.max(0.3, dur) + 0.25);
+  o.connect(lp); o2.connect(g2).connect(lp); lp.connect(g).connect(MUSIC.out);
+  o.start(t); o2.start(t); o.stop(t + dur + 0.6); o2.stop(t + dur + 0.6);
+}
 function bass(t, f, dur, vol) { mTone(t, f, dur, 'triangle', vol, 0.01); mTone(t, f, dur * 0.4, 'sine', vol * 0.6, 0.005); }
 function noiseHit(t, dur, freq, vol, type = 'highpass') {
   const len = Math.floor(actx.sampleRate * dur), b = actx.createBuffer(1, len, actx.sampleRate), d = b.getChannelData(0);
@@ -3813,7 +3822,7 @@ function updateMusic() {
   if (!MUSIC.out) {
     MUSIC.out = actx.createGain(); MUSIC.out.gain.value = 0;
     const warm = actx.createBiquadFilter(); warm.type = 'lowpass'; warm.frequency.value = 6500; // sonido cálido
-    MUSIC.out.connect(warm).connect(actx.destination);
+    warm.frequency.value = 4200; MUSIC.out.connect(warm).connect(actx.destination);
   }
   const now = actx.currentTime;
   if (want !== MUSIC.playing) {
@@ -3828,7 +3837,8 @@ function updateMusic() {
     const i = MUSIC.step % 64, bar = Math.floor(i / 8), [root, tones] = CHORDS[bar], nextRoot = CHORDS[(bar + 1) % 8][0];
     const onBeat = i % 2 === 0, t = MUSIC.next + (onBeat ? 0 : eighth * 0.33); // swing de jazz
     const m = MELODY[i];
-    if (m) { if (m.grace) celesta(t - 0.05, mHz(m.semi - 1), 0.03); celesta(t, mHz(m.semi), 0.07); }
+    if (m) { let len = 1; while (len < 4 && !MELODY[(i + len) % 64]) len++; // la nota dura hasta la siguiente (ligado)
+      softLead(t, mHz(m.semi - 12), eighth * len * 0.95, 0.075); }
     // piano eléctrico: acorde en el "y" del 2 y del 4 (contratiempo relajado)
     if (i % 8 === 3 || i % 8 === 7) for (const n of tones) ePiano(t, mHz(n - 12), beat * 0.9, 0.022);
     if (i % 8 === 0) for (const n of tones) ePiano(t, mHz(n - 12), beat * 1.6, 0.016);
@@ -3836,12 +3846,11 @@ function updateMusic() {
     if (onBeat) { const q = (i % 8) / 2; const walk = [root, root + 4 - (tones[0] - root === 3 ? 1 : 0), root + 7, nextRoot + (nextRoot > root ? -1 : 1)][q];
       bass(t, mHz(walk - 24), beat * 0.85, 0.13); }
     // escobillas y aro de tambor
-    noiseHit(t, onBeat ? 0.12 : 0.06, 5000, onBeat ? 0.025 : 0.015, 'bandpass');
+    noiseHit(t, onBeat ? 0.14 : 0.08, 3200, onBeat ? 0.018 : 0.012, 'bandpass'); // escobilla suave
     if (i % 4 === 2) noiseHit(t, 0.05, 2500, 0.06, 'bandpass');
     if (i % 8 === 0) mTone(t, 90, 0.18, 'sine', 0.09, 0.003);
     MUSIC.step++; MUSIC.next += eighth;
   }
-  if (now > MUSIC.birdNext) { MUSIC.birdNext = now + 6 + Math.random() * 8; bird(now + 0.05); }
 }
 function toggleMusic() {
   MUSIC.on = !MUSIC.on; try { localStorage.setItem('slaptag-music', MUSIC.on ? '1' : '0'); } catch (_) {}
