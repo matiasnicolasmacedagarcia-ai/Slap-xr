@@ -103,7 +103,7 @@
 <body>
 
 <div id="ui">
-  <h1>SLAP TAG <span>XR</span> <small style="font-size:11px;color:#8a93a3">v73</small></h1>
+  <h1>SLAP TAG <span>XR</span> <small style="font-size:11px;color:#8a93a3">v74</small></h1>
   <input id="nameInput" placeholder="Tu nombre" maxlength="16" autocomplete="off" style="text-transform:none">
   <input id="roomInput" placeholder="Código de sala (ej. mono42)" maxlength="20" autocomplete="off">
   <div class="row">
@@ -203,7 +203,7 @@ const CONFIG = {
   videoFps: 24,
   videoMaxSeconds: 180,
   musicVolume: 0.55,            // volumen de la música del bosque
-  softMusic: true,              // todos los instrumentos = uno suavecito (piano de fieltro)
+  softMusic: true,              // bosque y ciudad con instrumento suavecito; el desierto con guitarra
   musicBpm: 112,                // velocidad de la música (bossa relajada)
   hauntCodes: { sabana: 'sabana', estatico: 'estatico' }, // código de sala → fantasma (puedes cambiar los códigos aquí)
   screamers: true,              // sustos con cara y grito en las salas embrujadas
@@ -2253,7 +2253,7 @@ function drawHUD() {
   if (elapsed < hudNext) return;
   hudNext = elapsed + 0.15;
   const players = 1 + [...remotes.keys()].filter(k => k !== 'dummy').length;
-  const l0 = `v73 · ${roleIcon(myRole())}${ID.name} · 🪙${coinText()} · `;
+  const l0 = `v74 · ${roleIcon(myRole())}${ID.name} · 🪙${coinText()} · `;
   const l1 = l0 + (roomCode ? `Sala: ${roomCode}  ·  Jugadores: ${players}` : 'Sin sala (modo solo)');
   let l2 = `Vel: ${loco.vel.length().toFixed(1)} m/s  ${loco.touching[0] || loco.touching[1] ? '· agarrado' : ''}`;
   if (GAME.active) {
@@ -2451,7 +2451,7 @@ ui.create.addEventListener('click', createRoom);
 /* ---------- Auto-actualización ----------
    GitHub Pages y el navegador del Quest guardan versiones viejas de la página.
    Al abrir (y cada minuto fuera de VR) revisamos si hay una versión más nueva y recargamos. */
-const MY_VERSION = 73;
+const MY_VERSION = 74;
 async function checkUpdate() {
   if (renderer.xr.isPresenting) return;
   try {
@@ -3784,7 +3784,7 @@ const COUNTER = [
   5, _, 4, _, 5, 9, 16, 14,   7, _, 5, _, 2, 5, 11, 14,   _, 11, _, 7, 12, 16, 19, 16, 14, 12, 11, 7, 12, _, _, _,
 ];
 function vibes(t, f, vol) {
-  if (CONFIG.softMusic) return softNote(t, f, 0.25, vol * 0.8, 0.3); // vibráfono: tono suave con trémolo
+  if (MUSIC.soft) return softNote(t, f, 0.25, vol * 0.8, 0.3); // vibráfono: tono suave con trémolo
   const g = actx.createGain(), tr = actx.createGain(), lfo = actx.createOscillator(), lg = actx.createGain();
   lfo.frequency.value = 5.5; lg.gain.value = 0.25; lfo.connect(lg).connect(tr.gain); tr.gain.value = 0.75;
   g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.005); g.gain.exponentialRampToValueAtTime(0.0001, t + 1.3);
@@ -3815,7 +3815,7 @@ function ksBuffer(freq, dur, bright) { // cuerda que vibra (Karplus-Strong): sue
   buf._ksN = N; KS_CACHE.set(key, buf); return buf;
 }
 function pluck(t, f, vol, bright, dur = 1.6, pan = 0) {
-  if (CONFIG.softMusic) return softNote(t, f, Math.min(dur, 0.8) * 0.5, vol * (f < 130 ? 0.16 : 0.11), pan);
+  if (MUSIC.soft) return softNote(t, f, Math.min(dur, 0.8) * 0.5, vol * (f < 130 ? 0.16 : 0.11), pan);
   const src = actx.createBufferSource(); src.buffer = ksBuffer(f, dur, bright);
   src.playbackRate.value = f * (src.buffer._ksN + 0.5) / actx.sampleRate; // afinación exacta (la cuerda simulada suena en sr/(N+0.5))
   const g = actx.createGain(); g.gain.value = vol;
@@ -3824,7 +3824,7 @@ function pluck(t, f, vol, bright, dur = 1.6, pan = 0) {
   src.start(t);
 }
 function rhodes(t, f, dur, vol, pan = 0) {
-  if (CONFIG.softMusic) return softNote(t, f, dur, vol, pan); // piano eléctrico (síntesis FM), cálido
+  if (MUSIC.soft) return softNote(t, f, dur, vol, pan); // piano eléctrico (síntesis FM), cálido
   const c = actx.createOscillator(), m = actx.createOscillator(), mg = actx.createGain(), g = actx.createGain();
   c.frequency.setValueAtTime(f, t); m.frequency.setValueAtTime(f, t);
   mg.gain.setValueAtTime(f * 1.4, t); mg.gain.exponentialRampToValueAtTime(f * 0.15, t + 0.6);
@@ -3835,7 +3835,7 @@ function rhodes(t, f, dur, vol, pan = 0) {
   c.start(t); m.start(t); c.stop(t + dur + 0.5); m.stop(t + dur + 0.5);
 }
 function leadNote(t, f, dur, vol) {
-  if (CONFIG.softMusic) return softNote(t, f, dur, vol * 1.1, 0); // la melodía: piano eléctrico más presente + un poquito de vibrato
+  if (MUSIC.soft) return softNote(t, f, dur, vol * 1.1, 0); // la melodía: piano eléctrico más presente + un poquito de vibrato
   rhodes(t, f, dur, vol, 0);
   const o = actx.createOscillator(), g = actx.createGain(), lfo = actx.createOscillator(), lg = actx.createGain(), lp = actx.createBiquadFilter();
   o.type = 'triangle'; o.frequency.setValueAtTime(f, t); lfo.frequency.value = 5; lg.gain.value = f * 0.006; lfo.connect(lg).connect(o.frequency);
@@ -3844,7 +3844,7 @@ function leadNote(t, f, dur, vol) {
   o.connect(lp).connect(g).connect(MUSIC.out); o.start(t); lfo.start(t); o.stop(t + dur + 0.2); lfo.stop(t + dur + 0.2);
 }
 function perc(t, dur, freq, vol, type = 'bandpass', q = 1) {
-  if (CONFIG.softMusic) vol *= 0.45;
+  if (MUSIC.soft) vol *= MUSIC.percMul;
   const len = Math.floor(actx.sampleRate * dur), b = actx.createBuffer(1, len, actx.sampleRate), d = b.getChannelData(0);
   for (let k = 0; k < len; k++) d[k] = (Math.random() * 2 - 1) * Math.pow(1 - k / len, 3);
   const src = actx.createBufferSource(); src.buffer = b; const f = actx.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q;
@@ -3907,7 +3907,7 @@ function cityStep(n, t, beat) {
   if (pos % 4 === 0 || pos === 6 || pos === 14) perc(ts, 0.12, 7500, pos % 8 === 4 ? 0.05 : 0.035, 'highpass');
   if (pos === 4 || pos === 12) perc(t, 0.14, 2200, 0.09, 'bandpass', 0.8);
   if (pos === 0 || pos === 8) { const o = actx.createOscillator(), g = actx.createGain(); o.frequency.setValueAtTime(90, t); o.frequency.exponentialRampToValueAtTime(48, t + 0.14);
-    g.gain.setValueAtTime(0.18, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.2); o.connect(g).connect(MUSIC.out); o.start(t); o.stop(t + 0.22); }
+    g.gain.setValueAtTime(MUSIC.soft ? 0.08 : 0.18, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.2); o.connect(g).connect(MUSIC.out); o.start(t); o.stop(t + 0.22); }
 }
 // ===== DESIERTO: guitarra española, tambor de mano y flauta (original) =====
 const DES_CH = [ // cadencia andaluza
@@ -3921,7 +3921,7 @@ const DES_MEL = [
   10, H, H, H, 7, H, 3, H,   7, H, H, H, H, _, 3, 5,   4, H, 3, H, 1, H, 4, H,   4, H, H, H, H, _, _, _,
 ];
 function flute(t, f, dur, vol) {
-  if (CONFIG.softMusic) return softNote(t, f, dur, vol, 0); // flauta con aire (entrada suave, nada de "pip")
+  if (MUSIC.soft) return softNote(t, f, dur, vol, 0); // flauta con aire (entrada suave, nada de "pip")
   const o = actx.createOscillator(), g = actx.createGain(), lfo = actx.createOscillator(), lg = actx.createGain();
   o.type = 'sine'; o.frequency.setValueAtTime(f, t); lfo.frequency.value = 5; lg.gain.setValueAtTime(0, t); lg.gain.linearRampToValueAtTime(f * 0.009, t + 0.35); lfo.connect(lg).connect(o.frequency);
   const o2 = actx.createOscillator(), g2 = actx.createGain(); o2.frequency.setValueAtTime(f * 2, t); g2.gain.value = 0.12; o2.connect(g2).connect(g);
@@ -3956,7 +3956,7 @@ function desertStep(n, t, beat) {
   // colchón grave (zumbido de desierto)
   if (pos === 0 && bar % 4 === 0) [2 - 24, 9 - 24].forEach(nt => rhodes(t, mHz(nt), beat * 15, 0.02, 0));
 }
-const MUSIC_TRACKS = { park: { step: forestStep, bpm: () => CONFIG.musicBpm }, city: { step: cityStep, bpm: () => 122 }, desert: { step: desertStep, bpm: () => 92 } };
+const MUSIC_TRACKS = { park: { step: forestStep, bpm: () => CONFIG.musicBpm, soft: true, perc: 0.45 }, city: { step: cityStep, bpm: () => 112, soft: true, perc: 0.25 }, desert: { step: desertStep, bpm: () => 92, soft: false, perc: 1 } };
 function updateMusic() {
   const map = MUSIC.force || currentMap, track = MUSIC_TRACKS[map] ? map : null;
   const want = !!(MUSIC.on && CONFIG.sound && track && !NULLM.on && !HAUNT.kind && !(BOTS.on && BOT_MODES[BOTS.mode].id === 'dance'));
@@ -3971,6 +3971,7 @@ function updateMusic() {
   const now = actx.currentTime;
   if (track && track !== MUSIC.track) { // cambiaste de mapa: empieza la canción de ese mapa desde el principio
     MUSIC.track = track; MUSIC.step = 0; MUSIC.next = now + 0.4;
+    MUSIC.soft = CONFIG.softMusic && MUSIC_TRACKS[track].soft; MUSIC.percMul = MUSIC_TRACKS[track].perc;
     if (MUSIC.playing) { MUSIC.out.gain.cancelScheduledValues(now); MUSIC.out.gain.setValueAtTime(MUSIC.out.gain.value, now);
       MUSIC.out.gain.linearRampToValueAtTime(0, now + 0.35); MUSIC.out.gain.linearRampToValueAtTime(CONFIG.musicVolume, now + 1.6); }
   }
