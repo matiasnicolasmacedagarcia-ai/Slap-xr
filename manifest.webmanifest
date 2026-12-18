@@ -1,0 +1,16 @@
+{
+  "name": "Slap Tag XR",
+  "short_name": "Slap Tag XR",
+  "description": "Juego multijugador de monos en VR: muévete con las manos, columpiate y juega a las atrapadas.",
+  "start_url": "/Slap-xr/",
+  "scope": "/Slap-xr/",
+  "display": "standalone",
+  "orientation": "landscape",
+  "background_color": "#2e7d32",
+  "theme_color": "#2e7d32",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
