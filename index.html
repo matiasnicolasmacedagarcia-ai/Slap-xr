@@ -103,7 +103,7 @@
 <body>
 
 <div id="ui">
-  <h1>SLAP TAG <span>XR</span> <small style="font-size:11px;color:#8a93a3">v60</small></h1>
+  <h1>SLAP TAG <span>XR</span> <small style="font-size:11px;color:#8a93a3">v61</small></h1>
   <input id="nameInput" placeholder="Tu nombre" maxlength="16" autocomplete="off" style="text-transform:none">
   <input id="roomInput" placeholder="Código de sala (ej. mono42)" maxlength="20" autocomplete="off">
   <div class="row">
@@ -471,6 +471,46 @@ function playPortalSound() {
   o.connect(g).connect(actx.destination); o.start(t); o.stop(t + 0.65);
 }
 
+/* ---------- Pintura secreta: tu gato con traje, una monita con vestido y Leo de padrino ---------- */
+const SECRET = { pic: null, pos: null, done: false, found: false };
+function renderSecretPainting() {
+  if (SECRET.done || !SECRET.pic) return;
+  SECRET.done = true;
+  const tmp = new THREE.Scene();
+  tmp.background = canvasTex(512, 352, (c, w, h) => { // fondo pintado: cielo rosa, arco de flores y corazones
+    const g = c.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#ffd6e8'); g.addColorStop(1, '#fff4d6'); c.fillStyle = g; c.fillRect(0, 0, w, h);
+    c.fillStyle = '#8fd18a'; c.fillRect(0, h * 0.78, w, h * 0.22);
+    c.strokeStyle = '#5b8a3c'; c.lineWidth = 14; c.beginPath(); c.arc(w / 2, h * 0.8, w * 0.36, Math.PI, 0); c.stroke();
+    for (let i = 0; i <= 22; i++) { const a = Math.PI + i / 22 * Math.PI, x = w / 2 + Math.cos(a) * w * 0.36, y = h * 0.8 + Math.sin(a) * w * 0.36;
+      c.fillStyle = ['#ffffff', '#ff8fc7', '#ffd54f'][i % 3]; c.beginPath(); c.arc(x, y, 11, 0, 6.3); c.fill(); }
+    c.fillStyle = 'rgba(255,95,168,0.5)'; for (const [x, y, r] of [[60, 60, 14], [450, 80, 18], [400, 30, 10], [110, 120, 10]]) {
+      c.beginPath(); c.moveTo(x, y + r); c.bezierCurveTo(x - r * 1.6, y - r * 0.2, x - r * 0.6, y - r * 1.4, x, y - r * 0.4); c.bezierCurveTo(x + r * 0.6, y - r * 1.4, x + r * 1.6, y - r * 0.2, x, y + r); c.fill(); }
+  });
+  tmp.add(new THREE.HemisphereLight(0xffffff, 0x887766, 1.7)); const dl = new THREE.DirectionalLight(0xffffff, 1.3); dl.position.set(0.5, 2, 2); tmp.add(dl);
+  const cam = new THREE.PerspectiveCamera(30, 1.6 / 1.1, 0.05, 10); cam.position.set(0, 0.12, 2.15); cam.lookAt(0, 0.02, 0);
+  const Q = (yaw) => new THREE.Quaternion().setFromAxisAngle(UP, Math.PI + yaw), V = (x, y, z) => new THREE.Vector3(x, y, z);
+  const people = [];
+  const gato = buildGorilla(0xf08a2c, 'gato', { jacket: 'saco' });            // tú: gato con traje
+  poseGorilla(gato, V(-0.3, 0.22, 0), Q(0.25), [V(-0.44, 0.0, 0.08), V(-0.12, 0.01, 0.13)], null, [0.3, 0.3, 0.3, 0.6, 0.6, 0.6]); people.push(gato);
+  const monita = buildGorilla(0x8a5a33, 'mono'); BUILD_COS.vestido(monita); monita.size = 0.92;  // la monita con vestido
+  poseGorilla(monita, V(0.12, 0.17, 0), Q(-0.25), [V(-0.1, 0.0, 0.13), V(0.26, -0.03, 0.08)], null, [0.6, 0.6, 0.6, 0.3, 0.3, 0.3]); people.push(monita);
+  const leo = buildGorilla(0x1c1c22, 'pinguino'); BUILD_COS.mono_moño(leo); leo.size = 0.88;  // Leo, el padrino
+  poseGorilla(leo, V(0.56, 0.15, -0.32), Q(-0.4), [V(0.44, -0.02, -0.22), V(0.7, 0.24, -0.28)], null, [0.3, 0.3, 0.3, 0.3, 0.3, 0.3]); people.push(leo);
+  for (const p of people) tmp.add(p.root, ...p.arms, ...p.hands);
+  const prev = renderer.getRenderTarget(), xrOn = renderer.xr.enabled;
+  renderer.xr.enabled = false;
+  const rt = new THREE.WebGLRenderTarget(768, 528); rt.texture.colorSpace = THREE.SRGBColorSpace;
+  renderer.setRenderTarget(rt); renderer.render(tmp, cam); renderer.setRenderTarget(prev); renderer.xr.enabled = xrOn;
+  SECRET.pic.material.map = rt.texture; SECRET.pic.material.needsUpdate = true;
+  for (const p of people) p.mats.forEach(m => m.dispose());
+}
+function updateSecret() {
+  if (currentMap !== 'park' || !SECRET.pos) return;
+  const d = Math.hypot(rig.position.x - SECRET.pos.x, rig.position.z - SECRET.pos.z);
+  if (d < 14) renderSecretPainting();
+  if (d < 1.4 && !SECRET.found) { SECRET.found = true; hudFlash('🤫 Encontraste la pintura secreta'); coinSound(); }
+}
+
 /* ---------- Árboles con plataformas + casita del árbol (parque) ----------
    Todo tiene colisión: puedes trepar troncos y pararte en las plataformas. */
 {
@@ -579,6 +619,35 @@ function playPortalSound() {
     box(0.55, 0.1, 0.4, hx + 2.5 + Math.cos(a) * 0.5, y, hz + 2.4 + Math.sin(a) * 0.5, PLANK);
   }
   const lamp = new THREE.PointLight(0xffc46b, 1.2, 5); lamp.position.set(hx, H + WH - 0.3, hz); scene.add(lamp); parkObjects.push(lamp);
+  // --- ruina secreta (esquina lejana del parque): la entrada está escondida detrás de un arbusto ---
+  {
+    const sx = -25, sz = -25, S = 3.2, Hh = 2.2, T = 0.25;
+    const stone = new THREE.MeshStandardMaterial({ color: 0x7d7a72, roughness: 1, flatShading: true });
+    const moss = new THREE.MeshStandardMaterial({ color: 0x4f7a3a, roughness: 1, flatShading: true });
+    box(S, Hh, T, sx, Hh / 2, sz - S / 2 + T / 2, stone, true, false);                      // pared norte
+    box(S, Hh, T, sx, Hh / 2, sz + S / 2 - T / 2, stone, true, false);                      // pared sur
+    box(T, Hh, S, sx + S / 2 - T / 2, Hh / 2, sz, stone, true, false);                      // pared este (aquí va la pintura)
+    const gap = 0.75, side = (S - gap) / 2;                                                 // pared oeste con entradita chiquita
+    box(T, Hh, side, sx - S / 2 + T / 2, Hh / 2, sz - gap / 2 - side / 2, stone, true, false);
+    box(T, Hh, side, sx - S / 2 + T / 2, Hh / 2, sz + gap / 2 + side / 2, stone, true, false);
+    box(T, Hh - 0.95, gap, sx - S / 2 + T / 2, 0.95 + (Hh - 0.95) / 2, sz, stone, true, false);
+    box(S + 0.3, 0.3, S + 0.3, sx, Hh + 0.15, sz, moss, true, false);                      // techo con musgo
+    for (let i = 0; i < 6; i++) { const m = new THREE.Mesh(LEAFG, LEAF[i % 3]); m.position.set(sx - 1 + Math.random() * 2, Hh + 0.55, sz - 1 + Math.random() * 2); m.scale.setScalar(0.3 + Math.random() * 0.12); scene.add(m); parkObjects.push(m); }
+    const bush = new THREE.Mesh(LEAFG, LEAF[1]); bush.position.set(sx - S / 2 - 0.9, 0.55, sz); bush.scale.set(0.9, 0.7, 1.3); scene.add(bush); parkObjects.push(bush); // arbusto que tapa la entrada
+    const lampS = new THREE.PointLight(0xffd9a0, 1.2, 4.5); lampS.position.set(sx, Hh - 0.4, sz); scene.add(lampS); parkObjects.push(lampS);
+    // la pintura (se dibuja la primera vez que te acercas)
+    const frameM = new THREE.MeshStandardMaterial({ color: 0xd4af37, metalness: 0.7, roughness: 0.3 });
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.25, 1.75), frameM); frame.position.set(sx + S / 2 - T - 0.03, 1.15, sz); scene.add(frame); parkObjects.push(frame);
+    const canvasM = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    const pic = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 1.1), canvasM); pic.position.set(sx + S / 2 - T - 0.065, 1.15, sz); pic.rotation.y = -Math.PI / 2; scene.add(pic); parkObjects.push(pic);
+    const pcv = document.createElement('canvas'); pcv.width = 512; pcv.height = 96; const pc = pcv.getContext('2d');
+    pc.fillStyle = '#3e2a12'; pc.fillRect(0, 0, 512, 96); pc.fillStyle = '#ffe9a8'; pc.textAlign = 'center'; pc.font = 'bold 34px Georgia, serif'; pc.fillText('Boda en la casita del árbol', 256, 42);
+    pc.font = 'italic 26px Georgia, serif'; pc.fillText('Padrino: Leo', 256, 80);
+    const ptex = new THREE.CanvasTexture(pcv); ptex.colorSpace = THREE.SRGBColorSpace;
+    const plaque = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 0.15), new THREE.MeshBasicMaterial({ map: ptex })); plaque.position.set(sx + S / 2 - T - 0.04, 0.42, sz); plaque.rotation.y = -Math.PI / 2; scene.add(plaque); parkObjects.push(plaque);
+    SECRET.pic = pic; SECRET.pos = new THREE.Vector3(sx, 0, sz);
+  }
+
   const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.06, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffe0a0 })); bulb.position.copy(lamp.position); scene.add(bulb); parkObjects.push(bulb);
   canopy(hx + 1.2, H + WH + 1.9, hz - 1.4, 1.7, 1);                               // copa del árbol sobre la casita
   const bigTrunk = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.38, WH + 1.5, 9), BARK);
@@ -586,7 +655,7 @@ function playPortalSound() {
 
   // --- muchos árboles con plataformas ---
   let seed = 7; const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; }; // igual para todos
-  const keepOut = [[hx - 3.5, hz - 3, hx + 3.5, hz + 5.5], [-7, -9.5, 7, 0], [-7, -0.5, -3, 3.5], [hx - 15, bz - 3, hx - 1.8, bz + 3], [hx + 1.8, bz - 3, hx + 15, bz + 3]];
+  const keepOut = [[-28.5, -28.5, -21.5, -21.5], [hx - 3.5, hz - 3, hx + 3.5, hz + 5.5], [-7, -9.5, 7, 0], [-7, -0.5, -3, 3.5], [hx - 15, bz - 3, hx - 1.8, bz + 3], [hx + 1.8, bz - 3, hx + 15, bz + 3]];
   const placed = [];
   for (let tries = 0; placed.length < 18 && tries < 400; tries++) {
     const a = rnd() * Math.PI * 2, r = 7 + rnd() * 20;
@@ -983,6 +1052,18 @@ function addSleeves(g, mat, short, foreMat) {
 }
 const decal = (g, key, draw, w, h, x, y, z) => g.body.add(m3(G_PLANE(), cMat('d' + key, () => new THREE.MeshBasicMaterial({ map: canvasTex(256, 256, draw), transparent: true })), w, h, 1, x, y, z));
 const BUILD_COS = {
+  // ---- solo para la pintura secreta (no se venden) ----
+  vestido: (g) => { const rosa = solid(0xff8fc7, { r: 0.7 }), rosa2 = solid(0xff5fa8, { r: 0.6 });
+    clothShell(g, rosa, 1.08);
+    g.body.add(m3(cGeo('falda', () => new THREE.ConeGeometry(1, 1, 24, 1, true)), solid(0xff8fc7, { r: 0.7, ds: true }), 0.17, 0.2, 0.17, 0, -0.39, 0.02),
+      m3(G_TOR(), rosa2, 0.095, 0.095, 0.3, 0, -0.262, 0.02, Math.PI / 2));                            // cinturón
+    const flor = new THREE.Group(); flor.position.set(0.1, 0.15, -0.04);                                      // flor en la cabeza
+    for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2; flor.add(m3(G_SPH(), solid(0xffffff), 0.022, 0.022, 0.012, Math.cos(a) * 0.025, Math.sin(a) * 0.025, 0)); }
+    flor.add(m3(G_SPH(), solid(0xffd54f), 0.016, 0.016, 0.014, 0, 0, -0.004)); g.head.add(flor);
+    for (const sx of [-1, 1]) { g.head.add(m3(G_SPH(), solid(0xff9aa8, { op: 0.7 }), 0.022, 0.014, 0.006, sx * 0.085, -0.03, -0.122)); // cachetes
+      for (let k = 0; k < 3; k++) g.head.add(m3(G_BOX(), G_BLACK, 0.004, 0.016, 0.004, sx * (0.052 + (k - 1) * 0.018), 0.09 + Math.abs(k - 1) * -0.004, -0.115, 0, 0, sx * (k - 1) * 0.35)); } }, // pestañas
+  mono_moño: (g) => { const r = solid(0xd32f2f); g.body.add(m3(G_SPH(), r, 0.03, 0.02, 0.015, -0.028, -0.14, -0.075), m3(G_SPH(), r, 0.03, 0.02, 0.015, 0.028, -0.14, -0.075), m3(G_SPH(), r, 0.012, 0.012, 0.012, 0, -0.14, -0.08));
+    g.body.add(m3(G_SPH(), solid(0xffffff), 0.015, 0.015, 0.008, -0.05, -0.19, -0.09)); }, // moño y flor en la solapa
   // ---- sombreros ----
   gorra_roja: (g) => cap(g, 0xd32f2f), gorra_azul: (g) => cap(g, 0x1e63d6),
   helice: (g) => { cap(g, 0xffc107, 0x1e88e5);
@@ -2126,7 +2207,7 @@ function drawHUD() {
   if (elapsed < hudNext) return;
   hudNext = elapsed + 0.15;
   const players = 1 + [...remotes.keys()].filter(k => k !== 'dummy').length;
-  const l0 = `v60 · ${roleIcon(myRole())}${ID.name} · 🪙${coinText()} · `;
+  const l0 = `v61 · ${roleIcon(myRole())}${ID.name} · 🪙${coinText()} · `;
   const l1 = l0 + (roomCode ? `Sala: ${roomCode}  ·  Jugadores: ${players}` : 'Sin sala (modo solo)');
   let l2 = `Vel: ${loco.vel.length().toFixed(1)} m/s  ${loco.touching[0] || loco.touching[1] ? '· agarrado' : ''}`;
   if (GAME.active) {
@@ -2324,7 +2405,7 @@ ui.create.addEventListener('click', createRoom);
 /* ---------- Auto-actualización ----------
    GitHub Pages y el navegador del Quest guardan versiones viejas de la página.
    Al abrir (y cada minuto fuera de VR) revisamos si hay una versión más nueva y recargamos. */
-const MY_VERSION = 60;
+const MY_VERSION = 61;
 async function checkUpdate() {
   if (renderer.xr.isPresenting) return;
   try {
@@ -3226,6 +3307,20 @@ try { if (location.hash === '#null') FORCE_NULL = true; } catch (_) {}
    ========================================================================== */
 const HAUNT = { kind: '', group: new THREE.Group(), shownSlot: -1, until: 0, start: 0, rush: false, screamAt: 0, screamUntil: 0, hopNext: 0 };
 HAUNT.group.visible = false; scene.add(HAUNT.group);
+// neblina que flota pegada al suelo (solo en las salas de fantasmas)
+HAUNT.mist = [];
+{
+  const cv = document.createElement('canvas'); cv.width = cv.height = 128; const c = cv.getContext('2d');
+  const g = c.createRadialGradient(64, 64, 4, 64, 64, 62); g.addColorStop(0, 'rgba(255,255,255,0.55)'); g.addColorStop(0.5, 'rgba(255,255,255,0.22)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+  c.fillStyle = g; c.fillRect(0, 0, 128, 128);
+  const tex = new THREE.CanvasTexture(cv);
+  for (let i = 0; i < 44; i++) {
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, opacity: 0.5, fog: false }));
+    const sz = 3 + Math.random() * 4; sp.scale.set(sz, sz * 0.45, 1);
+    sp.userData = { ox: (Math.random() - 0.5) * 30, oz: (Math.random() - 0.5) * 30, y: 0.15 + Math.random() * 1.1, sp: 0.2 + Math.random() * 0.4, ph: Math.random() * 6 };
+    HAUNT.group.add(sp); HAUNT.mist.push(sp);
+  }
+}
 // --- La Sábana ---
 HAUNT.sabana = new THREE.Group();
 {
@@ -3334,10 +3429,16 @@ function updateHaunt(dt) {
   if (!HAUNT.kind) return;
   if (HAUNT.screamAt && elapsed > HAUNT.screamAt) { HAUNT.screamAt = 0; screamer(); }
   const sab = HAUNT.kind === 'sabana';
+  for (const sp of HAUNT.mist) { // la neblina se arrastra despacio alrededor de ti
+    const u = sp.userData;
+    u.ox += dt * u.sp; if (u.ox > 15) u.ox -= 30;
+    sp.position.set(rig.position.x + u.ox, rig.position.y + u.y + Math.sin(elapsed * 0.5 + u.ph) * 0.1, rig.position.z + u.oz);
+    sp.material.color.setHex(sab ? 0xcfc8e8 : 0x9fb6d8); sp.material.opacity = 0.35 + Math.sin(elapsed * 0.3 + u.ph) * 0.1;
+  }
   // ambiente: noche con niebla (y parpadeos de luz en El Estático)
   if (!RAINBOW.on) {
     if (sab) scene.background.setRGB(0.06, 0.055, 0.09); else scene.background.setRGB(0.02, 0.03, 0.06 + (Math.random() < 0.04 ? 0.1 : 0));
-    scene.fog.color.copy(scene.background); scene.fog.near = 2.5; scene.fog.far = sab ? 26 : 20;
+    scene.fog.color.copy(scene.background); scene.fog.near = 1.2; scene.fog.far = sab ? 17 : 14; // neblina espesa
   }
   if (!sab) { hemi.intensity = Math.random() < 0.03 ? 0.05 : 0.45; if (Math.floor(elapsed * 15) !== HAUNT.lastStatic) { HAUNT.lastStatic = Math.floor(elapsed * 15); drawStatic(); } }
   const head = _hg.copy(rig.position).add(headL);
@@ -5009,6 +5110,7 @@ function loop() {
   if (TABLET.open && TABLET.page === 'kbd' && elapsed > (TABLET.blink || 0)) { TABLET.blink = elapsed + 0.5; drawTablet(); }
   updateNullMode(dt);
   updateHaunt(dt);
+  updateSecret();
   updateVoice(dt);
   updatePhotoCam(dt);
   updateRainbow();
