@@ -103,7 +103,7 @@
 <body>
 
 <div id="ui">
-  <h1>SLAP TAG <span>XR</span> <small style="font-size:11px;color:#8a93a3">v63</small></h1>
+  <h1>SLAP TAG <span>XR</span> <small style="font-size:11px;color:#8a93a3">v64</small></h1>
   <input id="nameInput" placeholder="Tu nombre" maxlength="16" autocomplete="off" style="text-transform:none">
   <input id="roomInput" placeholder="Código de sala (ej. mono42)" maxlength="20" autocomplete="off">
   <div class="row">
@@ -212,6 +212,8 @@ const CONFIG = {
   micVolume: 1.4,               // volumen de tu voz en el video         // se detiene sola a los 3 minutos
   skyTextMax: 40,               // letras máximas del texto en el cielo
   swingPump: 3.0,               // cuánto te impulsa mover el brazo mientras cuelgas de una cuerda
+  flyFastSpeed: 15,             // mod menu "Volar rápido": velocidad máxima (m/s); volar normal es 4
+  flyFastAccel: 32,             // qué tan rápido agarra velocidad
   longArmsFactor: 1.45,         // mod menu "Brazos largos": cuánto más lejos llegan tus manos
   upperArmLength: 0.19,         // m: hombro → codo (con el brazo completo abajo queda RECTO hasta el suelo)
   forearmLength: 0.20,          // m: codo → mano
@@ -2248,7 +2250,7 @@ function drawHUD() {
   if (elapsed < hudNext) return;
   hudNext = elapsed + 0.15;
   const players = 1 + [...remotes.keys()].filter(k => k !== 'dummy').length;
-  const l0 = `v63 · ${roleIcon(myRole())}${ID.name} · 🪙${coinText()} · `;
+  const l0 = `v64 · ${roleIcon(myRole())}${ID.name} · 🪙${coinText()} · `;
   const l1 = l0 + (roomCode ? `Sala: ${roomCode}  ·  Jugadores: ${players}` : 'Sin sala (modo solo)');
   let l2 = `Vel: ${loco.vel.length().toFixed(1)} m/s  ${loco.touching[0] || loco.touching[1] ? '· agarrado' : ''}`;
   if (GAME.active) {
@@ -2446,7 +2448,7 @@ ui.create.addEventListener('click', createRoom);
 /* ---------- Auto-actualización ----------
    GitHub Pages y el navegador del Quest guardan versiones viejas de la página.
    Al abrir (y cada minuto fuera de VR) revisamos si hay una versión más nueva y recargamos. */
-const MY_VERSION = 63;
+const MY_VERSION = 64;
 async function checkUpdate() {
   if (renderer.xr.isPresenting) return;
   try {
@@ -2730,14 +2732,14 @@ initIdentity();
    Botón X (mando izquierdo) o tecla X: abre/cierra la tablita en tu mano izquierda.
    Toca las opciones con la punta del índice derecho (escritorio: apunta y clic).
    ========================================================================== */
-const CHEATS = { longArms: false, fly: false, highJump: false, slowJump: false, lowGrav: false, highGrav: false, speed: false, coins: false };
+const CHEATS = { flyFast: false, longArms: false, fly: false, highJump: false, slowJump: false, lowGrav: false, highGrav: false, speed: false, coins: false };
 const TABLET_ITEMS = [
-  ['fly', '🕊️ Volar'], ['highJump', '🦘 Saltar alto'], ['slowJump', '🐢 Salto lento'],
+  ['fly', '🕊️ Volar'], ['flyFast', '🚀 Volar rápido'], ['highJump', '🦘 Saltar alto'], ['slowJump', '🐢 Salto lento'],
   ['lowGrav', '🌙 Baja gravedad'], ['highGrav', '🪨 Alta gravedad'], ['speed', '⚡ Speed boost'],
   ['longArms', '💪 Brazos largos'], ['coins', '🪙 Monedas infinitas'], ['skyText', '✏️ Texto en el cielo'], ['tacos', '🌮 Lluvia de tacos'], ['rainbow', '🌈 Mapa arcoíris'], ['close', '✖ Cerrar'],
 ];
 const TABLET = { open: false, xWas: false, cool: 0, page: 'menu', text: '', wasTouch: false, keys: [], cv: document.createElement('canvas') };
-const TAB_ROW = 62, TAB_BTN = 54;
+const TAB_ROW = 56, TAB_BTN = 50;
 TABLET.cv.width = 512; TABLET.cv.height = 800;
 TABLET.tex = new THREE.CanvasTexture(TABLET.cv); TABLET.tex.colorSpace = THREE.SRGBColorSpace;
 TABLET.mesh = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 0.25), new THREE.MeshBasicMaterial({ map: TABLET.tex, side: THREE.DoubleSide, transparent: true }));
@@ -2754,8 +2756,8 @@ function drawTablet() {
     const y = 92 + i * TAB_ROW, on = id === 'rainbow' ? RAINBOW.on : id === 'tacos' ? TACOS.on : id === 'skyText' ? !!SKY.text : CHEATS[id];
     c.fillStyle = id === 'close' ? '#3a2030' : on ? '#2e7d32' : '#232a38';
     c.beginPath(); c.roundRect ? c.roundRect(28, y, W - 56, TAB_BTN, 16) : c.rect(28, y, W - 56, TAB_BTN); c.fill();
-    c.fillStyle = '#ffffff'; c.font = 'bold 30px system-ui, sans-serif'; c.textAlign = 'left'; c.fillText(label, 52, y + 37);
-    if (id !== 'close') { c.textAlign = 'right'; c.fillStyle = on ? '#b9f6ca' : '#8fa3c0'; c.font = 'bold 28px system-ui, sans-serif'; c.fillText(on ? 'ON' : 'OFF', W - 52, y + 36); }
+    c.fillStyle = '#ffffff'; c.font = 'bold 28px system-ui, sans-serif'; c.textAlign = 'left'; c.fillText(label, 52, y + 34);
+    if (id !== 'close') { c.textAlign = 'right'; c.fillStyle = on ? '#b9f6ca' : '#8fa3c0'; c.font = 'bold 28px system-ui, sans-serif'; c.fillText(on ? 'ON' : 'OFF', W - 52, y + 34); }
   });
   TABLET.tex.needsUpdate = true;
 }
@@ -2778,6 +2780,8 @@ function pressTablet(i) {
   CHEATS[id] = !CHEATS[id];
   if (id === 'lowGrav' && CHEATS.lowGrav) CHEATS.highGrav = false; // son opuestas
   if (id === 'highGrav' && CHEATS.highGrav) CHEATS.lowGrav = false;
+  if (id === 'flyFast') CHEATS.fly = CHEATS.flyFast;          // volar rápido también prende volar
+  if (id === 'fly' && !CHEATS.fly) CHEATS.flyFast = false;    // apagar volar apaga el rápido
   if (id === 'fly' && CHEATS.fly) loco.vel.set(0, 0, 0);
   hudFlash(`${TABLET_ITEMS[i][1]}: ${CHEATS[id] ? 'ON' : 'OFF'}`);
   if (id === 'coins') { renderShop(); PC.dirty = true; }
@@ -3038,11 +3042,12 @@ function updateTacos(dt) {
 const _flyDir = new THREE.Vector3();
 function flyMove(dt) {
   loco.vel.multiplyScalar(Math.exp(-2.5 * dt)); // freno en el aire
+  const fast = CHEATS.flyFast, acc = fast ? CONFIG.flyFastAccel : 9, vmax = fast ? CONFIG.flyFastSpeed : 4;
   if (renderer.xr.isPresenting) {
-    if (fingerTarget[3] > 0.5) { _flyDir.set(0, 0, -1).applyQuaternion(handQuat[1]); loco.vel.addScaledVector(_flyDir, 9 * dt); }
-  } else if (keys.Space) loco.vel.y += 8 * dt;
-  else if (keys.ShiftLeft) loco.vel.y -= 8 * dt;
-  if (loco.vel.length() > 4) loco.vel.setLength(4);
+    if (fingerTarget[3] > 0.5) { _flyDir.set(0, 0, -1).applyQuaternion(handQuat[1]); loco.vel.addScaledVector(_flyDir, acc * dt); }
+  } else if (keys.Space) loco.vel.y += acc * dt;
+  else if (keys.ShiftLeft) loco.vel.y -= acc * dt;
+  if (loco.vel.length() > vmax) loco.vel.setLength(vmax);
 }
 
 // ---------- Mapa arcoíris (lo activa un mod para todos) ----------
