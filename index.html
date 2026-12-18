@@ -103,7 +103,7 @@
 <body>
 
 <div id="ui">
-  <h1>SLAP TAG <span>XR</span> <small style="font-size:11px;color:#8a93a3">v71</small></h1>
+  <h1>SLAP TAG <span>XR</span> <small style="font-size:11px;color:#8a93a3">v72</small></h1>
   <input id="nameInput" placeholder="Tu nombre" maxlength="16" autocomplete="off" style="text-transform:none">
   <input id="roomInput" placeholder="Código de sala (ej. mono42)" maxlength="20" autocomplete="off">
   <div class="row">
@@ -2252,7 +2252,7 @@ function drawHUD() {
   if (elapsed < hudNext) return;
   hudNext = elapsed + 0.15;
   const players = 1 + [...remotes.keys()].filter(k => k !== 'dummy').length;
-  const l0 = `v71 · ${roleIcon(myRole())}${ID.name} · 🪙${coinText()} · `;
+  const l0 = `v72 · ${roleIcon(myRole())}${ID.name} · 🪙${coinText()} · `;
   const l1 = l0 + (roomCode ? `Sala: ${roomCode}  ·  Jugadores: ${players}` : 'Sin sala (modo solo)');
   let l2 = `Vel: ${loco.vel.length().toFixed(1)} m/s  ${loco.touching[0] || loco.touching[1] ? '· agarrado' : ''}`;
   if (GAME.active) {
@@ -2450,7 +2450,7 @@ ui.create.addEventListener('click', createRoom);
 /* ---------- Auto-actualización ----------
    GitHub Pages y el navegador del Quest guardan versiones viejas de la página.
    Al abrir (y cada minuto fuera de VR) revisamos si hay una versión más nueva y recargamos. */
-const MY_VERSION = 71;
+const MY_VERSION = 72;
 async function checkUpdate() {
   if (renderer.xr.isPresenting) return;
   try {
@@ -2956,7 +2956,7 @@ function drawWardrobe() {
   c.fillText('comercial de la Ciudad (puente izquierdo)', W / 2, H - 26);
   const my = H - 140; // botón de música
   c.fillStyle = MUSIC.on ? '#1e6b4a' : '#4a2a2a'; c.beginPath(); c.roundRect ? c.roundRect(24, my, W - 48, 54, 14) : c.rect(24, my, W - 48, 54); c.fill();
-  c.fillStyle = '#fff'; c.textAlign = 'left'; c.font = 'bold 26px system-ui, sans-serif'; c.fillText('🎵 Música del bosque', 44, my + 36);
+  c.fillStyle = '#fff'; c.textAlign = 'left'; c.font = 'bold 26px system-ui, sans-serif'; c.fillText('🎵 Música', 44, my + 36);
   c.textAlign = 'right'; c.fillText(MUSIC.on ? 'ON' : 'OFF', W - 44, my + 36); c.textAlign = 'center';
   WARD.rows.push({ x: 24, y: my, w: W - 48, h: 54, act: () => toggleMusic() });
   WARD.tex.needsUpdate = true;
@@ -3756,7 +3756,7 @@ function updateBots(dt) {
    MÚSICA DEL BOSQUE (original, hecha con código): marimba, acordes suaves, bajo y pajaritos.
    Suena en el parque. Se prende/apaga en el armario (clic joystick izquierdo).
    ========================================================================== */
-const MUSIC = { on: true, out: null, next: 0, step: 0, birdNext: 0, playing: false };
+const MUSIC = { track: null, force: null, on: true, out: null, next: 0, step: 0, birdNext: 0, playing: false };
 try { const v = localStorage.getItem('slaptag-music'); if (v === '0') MUSIC.on = false; } catch (_) {}
 // Estilo "plaza" relajado: bossa nova suave con guitarra de nylon, bajo de cuerda, piano eléctrico y reverb.
 // Todo es original y se genera con código (nada de archivos de audio).
@@ -3841,27 +3841,8 @@ function makeReverb() { // eco de salón (respuesta generada)
 }
 // clave de bossa (3-2) en dieciseisavos sobre 2 compases
 const CLAVE = [1,0,0,1, 0,0,1,0, 0,0,1,0, 1,0,0,0,  0,0,1,0, 0,1,0,0, 1,0,0,0, 0,0,0,0];
-function updateMusic() {
-  const want = MUSIC.on && CONFIG.sound && currentMap === 'park' && !NULLM.on && !HAUNT.kind && !(BOTS.on && BOT_MODES[BOTS.mode].id === 'dance');
-  if (!actx) return;
-  if (!MUSIC.out) {
-    MUSIC.out = actx.createGain(); MUSIC.out.gain.value = 0;
-    const master = actx.createGain(); master.gain.value = 1;
-    const tone = actx.createBiquadFilter(); tone.type = 'lowpass'; tone.frequency.value = 7000;
-    const rev = makeReverb(), wet = actx.createGain(); wet.gain.value = 0.28;
-    MUSIC.out.connect(tone); tone.connect(master); tone.connect(rev).connect(wet).connect(master); master.connect(actx.destination);
-  }
-  const now = actx.currentTime;
-  if (want !== MUSIC.playing) {
-    MUSIC.playing = want;
-    MUSIC.out.gain.cancelScheduledValues(now); MUSIC.out.gain.setValueAtTime(MUSIC.out.gain.value, now);
-    MUSIC.out.gain.linearRampToValueAtTime(want ? CONFIG.musicVolume : 0, now + (want ? 1.5 : 0.6));
-    if (want) MUSIC.next = Math.max(MUSIC.next, now + 0.1);
-  }
-  if (!MUSIC.playing) return;
-  const beat = 60 / CONFIG.musicBpm, six = beat / 4; // dieciseisavos
-  while (MUSIC.next < now + 0.3) {
-    const n = MUSIC.step % 256, t = MUSIC.next, bar = Math.floor(n / 16), pos = n % 16, [root, tones] = CHORDS[bar];
+function forestStep(n, t, beat) {
+  const bar = Math.floor(n / 16), pos = n % 16, [root, tones] = CHORDS[bar];
     const e = n / 2; // corchea
     if (n % 2 === 0) { // melodía (en corcheas)
       const mi = e % 128, m = MELODY[mi];
@@ -3882,12 +3863,116 @@ function updateMusic() {
     perc(t, 0.05, 6500, pos % 4 === 2 ? 0.035 : 0.018, 'highpass');
     if (pos === 0 || pos === 10) { const o = actx.createOscillator(), g = actx.createGain(); o.frequency.setValueAtTime(95, t); o.frequency.exponentialRampToValueAtTime(50, t + 0.15);
       g.gain.setValueAtTime(0.22, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.2); o.connect(g).connect(MUSIC.out); o.start(t); o.stop(t + 0.22); }
+}
+// ===== CIUDAD: jazz de plaza alegre con swing (original) =====
+const CITY_CH = [ // [raíz, notas, menor?]
+  [5, [9, 12, 16, 17], 0], [2, [5, 9, 12, 14], 1], [7, [5, 7, 10, 14], 1], [0, [4, 7, 10, 12], 0],
+  [9, [4, 7, 9, 12], 1], [2, [6, 9, 12, 14], 0], [7, [5, 7, 10, 14], 1], [0, [4, 7, 10, 12], 0],
+  [10, [5, 9, 10, 14], 0], [10, [5, 8, 10, 13], 1], [9, [4, 7, 9, 12], 1], [2, [6, 9, 12, 14], 0],
+  [7, [5, 7, 10, 14], 1], [0, [4, 7, 10, 12], 0], [5, [9, 12, 16, 17], 0], [0, [4, 7, 10, 12], 0],
+];
+const CITY_MEL = [
+  9, H, 12, H, 16, H, 14, 12,   14, H, H, _, 9, 10, 12, _,    10, H, 14, H, 17, H, 14, 10,  12, H, H, H, _, 7, 9, 10,
+  12, H, 16, H, 19, H, 16, 12,  18, H, H, _, 14, 12, 9, _,    10, 12, 14, H, 17, 14, 10, _, 12, H, H, H, H, _, _, _,
+  14, H, 17, H, 21, H, 19, 17,  20, H, H, _, 17, H, 13, _,    16, H, 19, H, 16, 12, 9, _,   18, H, 14, H, 12, H, 9, _,
+  10, H, 14, H, 17, H, 19, H,   22, H, 19, H, 16, H, 12, 10,  9, H, H, H, 12, H, H, _,      7, _, 9, _, 10, _, 12, _,
+];
+function cityStep(n, t, beat) {
+  const bar = Math.floor(n / 16), pos = n % 16, [root, tones, minor] = CITY_CH[bar], nextRoot = CITY_CH[(bar + 1) % 16][0];
+  const sw = (pos % 4 === 2) ? beat * 0.16 : 0, ts = t + sw; // swing
+  if (pos % 2 === 0) { const mi = (n / 2) % 128, m = CITY_MEL[mi];
+    if (typeof m === 'number') { let len = 1; while (len < 8 && CITY_MEL[(mi + len) % 128] === '-') len++; vibes(ts, mHz(m), 0.07); rhodes(ts, mHz(m), beat / 2 * len * 0.9, 0.035, 0.1); } }
+  // bajo caminando (una nota por tiempo)
+  if (pos % 4 === 0) { const k = pos / 4, walk = [root, root + (minor ? 3 : 4), root + 7, nextRoot + (k === 3 && nextRoot > root ? -1 : 1)];
+    pluck(t, mHz(walk[k] - 24 - (walk[k] > 7 ? 12 : 0) + 12), 0.85, 0.2, 0.9, 0); }
+  // piano: golpecitos de acorde a contratiempo
+  if (pos === 6 || pos === 14 || (pos === 2 && bar % 2 === 1)) tones.forEach(nt => rhodes(ts, mHz(nt - 12), beat * 0.6, 0.03, -0.25));
+  // escobillas: platillo ride + caja en 2 y 4 + bombito
+  if (pos % 4 === 0 || pos === 6 || pos === 14) perc(ts, 0.12, 7500, pos % 8 === 4 ? 0.05 : 0.035, 'highpass');
+  if (pos === 4 || pos === 12) perc(t, 0.14, 2200, 0.09, 'bandpass', 0.8);
+  if (pos === 0 || pos === 8) { const o = actx.createOscillator(), g = actx.createGain(); o.frequency.setValueAtTime(90, t); o.frequency.exponentialRampToValueAtTime(48, t + 0.14);
+    g.gain.setValueAtTime(0.18, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.2); o.connect(g).connect(MUSIC.out); o.start(t); o.stop(t + 0.22); }
+}
+// ===== DESIERTO: guitarra española, tambor de mano y flauta (original) =====
+const DES_CH = [ // cadencia andaluza
+  [2, [2, 5, 9]], [2, [2, 5, 9]], [0, [0, 4, 7]], [0, [0, 4, 7]], [-2, [2, 5, 10]], [-2, [2, 5, 10]], [-3, [1, 4, 9]], [-3, [1, 4, 9]],
+  [-5, [2, 7, 10]], [-5, [2, 7, 10]], [2, [2, 5, 9]], [2, [2, 5, 9]], [3, [3, 7, 10]], [3, [3, 7, 10]], [-3, [1, 4, 9]], [-3, [1, 4, 9]],
+];
+const DES_MEL = [
+  9, H, H, H, 10, 9, 7, 5,   9, H, H, H, H, H, _, _,   7, H, 9, 7, 5, H, 4, H,   7, H, H, H, H, _, _, _,
+  5, H, 7, 5, 4, H, 2, H,    5, H, H, H, 2, H, H, _,   1, H, 4, H, 9, H, H, H,   7, H, 5, H, 4, H, H, _,
+  10, H, H, H, 12, 10, 9, 7, 10, H, H, H, H, _, _, _,  14, H, 12, H, 10, H, 9, H, 9, H, H, H, H, _, 9, 10,
+  10, H, H, H, 7, H, 3, H,   7, H, H, H, H, _, 3, 5,   4, H, 3, H, 1, H, 4, H,   4, H, H, H, H, _, _, _,
+];
+function flute(t, f, dur, vol) { // flauta con aire (entrada suave, nada de "pip")
+  const o = actx.createOscillator(), g = actx.createGain(), lfo = actx.createOscillator(), lg = actx.createGain();
+  o.type = 'sine'; o.frequency.setValueAtTime(f, t); lfo.frequency.value = 5; lg.gain.setValueAtTime(0, t); lg.gain.linearRampToValueAtTime(f * 0.009, t + 0.35); lfo.connect(lg).connect(o.frequency);
+  const o2 = actx.createOscillator(), g2 = actx.createGain(); o2.frequency.setValueAtTime(f * 2, t); g2.gain.value = 0.12; o2.connect(g2).connect(g);
+  g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(vol, t + 0.09); g.gain.setValueAtTime(vol * 0.9, t + Math.max(0.1, dur - 0.1)); g.gain.linearRampToValueAtTime(0.0001, t + dur + 0.18);
+  o.connect(g).connect(MUSIC.out); o.start(t); o2.start(t); lfo.start(t); o.stop(t + dur + 0.2); o2.stop(t + dur + 0.2); lfo.stop(t + dur + 0.2);
+  const len = Math.floor(actx.sampleRate * (dur + 0.2)), nb = actx.createBuffer(1, len, actx.sampleRate), d = nb.getChannelData(0);
+  for (let k = 0; k < len; k++) d[k] = Math.random() * 2 - 1;
+  const ns = actx.createBufferSource(); ns.buffer = nb; const bf = actx.createBiquadFilter(); bf.type = 'bandpass'; bf.frequency.value = f; bf.Q.value = 8;
+  const ng = actx.createGain(); ng.gain.setValueAtTime(0.0001, t); ng.gain.linearRampToValueAtTime(vol * 0.5, t + 0.05); ng.gain.linearRampToValueAtTime(vol * 0.15, t + 0.2); ng.gain.linearRampToValueAtTime(0.0001, t + dur + 0.15);
+  ns.connect(bf).connect(ng).connect(MUSIC.out); ns.start(t);
+}
+function drum(t, freq, vol, dec) { const o = actx.createOscillator(), g = actx.createGain(); o.frequency.setValueAtTime(freq * 1.6, t); o.frequency.exponentialRampToValueAtTime(freq, t + 0.05);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dec); o.connect(g).connect(MUSIC.out); o.start(t); o.stop(t + dec + 0.02); }
+function desertStep(n, t, beat) {
+  const bar = Math.floor(n / 16), pos = n % 16, [root, tones] = DES_CH[bar];
+  if (pos % 2 === 0) { const mi = (n / 2) % 128, m = DES_MEL[mi];
+    if (typeof m === 'number' && (n >= 64 || MUSIC.step >= 256)) { let len = 1; while (len < 8 && DES_MEL[(mi + len) % 128] === '-') len++; flute(t, mHz(m + 12), beat / 2 * len * 0.95, 0.075); } }
+  // guitarra: rasgueo (abajo lento en 1, golpes en el patrón de habanera)
+  const strum = (tt, vol, up) => { const ns = tones.concat(tones[0] + 12).map(x => x - 12); (up ? ns.slice().reverse() : ns).forEach((nt, k) => pluck(tt + k * 0.018, mHz(nt), vol, 0.55, 1.5, 0.2)); };
+  if (pos === 0) strum(t, 0.3, false);
+  if (pos === 6) strum(t, 0.2, true);
+  if (pos === 8) strum(t, 0.26, false);
+  if (pos === 12) strum(t, 0.2, false);
+  if (pos === 14) strum(t, 0.14, true);
+  // bajo
+  if (pos === 0 || pos === 8) pluck(t, mHz(root - 24), 0.9, 0.18, 1.2, 0);
+  if (pos === 12) pluck(t, mHz(root - 24 + 7), 0.6, 0.18, 0.8, 0);
+  // tambor de mano + shaker
+  if (pos === 0 || pos === 6 || pos === 10) drum(t, 70, 0.32, 0.35);
+  if (pos === 4 || pos === 12) { drum(t, 190, 0.12, 0.12); perc(t, 0.08, 1500, 0.08, 'bandpass', 2); }
+  if (pos % 2 === 0) perc(t, 0.06, 5500, pos % 4 === 2 ? 0.03 : 0.015, 'highpass');
+  // colchón grave (zumbido de desierto)
+  if (pos === 0 && bar % 4 === 0) [2 - 24, 9 - 24].forEach(nt => rhodes(t, mHz(nt), beat * 15, 0.02, 0));
+}
+const MUSIC_TRACKS = { park: { step: forestStep, bpm: () => CONFIG.musicBpm }, city: { step: cityStep, bpm: () => 122 }, desert: { step: desertStep, bpm: () => 92 } };
+function updateMusic() {
+  const map = MUSIC.force || currentMap, track = MUSIC_TRACKS[map] ? map : null;
+  const want = !!(MUSIC.on && CONFIG.sound && track && !NULLM.on && !HAUNT.kind && !(BOTS.on && BOT_MODES[BOTS.mode].id === 'dance'));
+  if (!actx) return;
+  if (!MUSIC.out) {
+    MUSIC.out = actx.createGain(); MUSIC.out.gain.value = 0;
+    const master = actx.createGain(); master.gain.value = 1;
+    const tone = actx.createBiquadFilter(); tone.type = 'lowpass'; tone.frequency.value = 7000;
+    const rev = makeReverb(), wet = actx.createGain(); wet.gain.value = 0.28;
+    MUSIC.out.connect(tone); tone.connect(master); tone.connect(rev).connect(wet).connect(master); master.connect(actx.destination);
+  }
+  const now = actx.currentTime;
+  if (track && track !== MUSIC.track) { // cambiaste de mapa: empieza la canción de ese mapa desde el principio
+    MUSIC.track = track; MUSIC.step = 0; MUSIC.next = now + 0.4;
+    if (MUSIC.playing) { MUSIC.out.gain.cancelScheduledValues(now); MUSIC.out.gain.setValueAtTime(MUSIC.out.gain.value, now);
+      MUSIC.out.gain.linearRampToValueAtTime(0, now + 0.35); MUSIC.out.gain.linearRampToValueAtTime(CONFIG.musicVolume, now + 1.6); }
+  }
+  if (want !== MUSIC.playing) {
+    MUSIC.playing = want;
+    MUSIC.out.gain.cancelScheduledValues(now); MUSIC.out.gain.setValueAtTime(MUSIC.out.gain.value, now);
+    MUSIC.out.gain.linearRampToValueAtTime(want ? CONFIG.musicVolume : 0, now + (want ? 1.5 : 0.6));
+    if (want) MUSIC.next = Math.max(MUSIC.next, now + 0.1);
+  }
+  if (!MUSIC.playing) return;
+  const T = MUSIC_TRACKS[MUSIC.track], beat = 60 / T.bpm(), six = beat / 4;
+  while (MUSIC.next < now + 0.3) { // en loop infinito (256 dieciseisavos = 16 compases)
+    T.step(MUSIC.step % 256, MUSIC.next, beat);
     MUSIC.step++; MUSIC.next += six;
   }
 }
 function toggleMusic() {
   MUSIC.on = !MUSIC.on; try { localStorage.setItem('slaptag-music', MUSIC.on ? '1' : '0'); } catch (_) {}
-  hudFlash(MUSIC.on ? '🎵 Música del bosque: ON' : '🔇 Música del bosque: OFF');
+  hudFlash(MUSIC.on ? '🎵 Música: ON' : '🔇 Música: OFF');
   if (WARD.open) drawWardrobe();
 }
 
