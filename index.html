@@ -100,7 +100,7 @@
 <body>
 
 <div id="ui">
-  <h1>SLAP TAG <span>XR</span> <small style="font-size:11px;color:#8a93a3">v55</small></h1>
+  <h1>SLAP TAG <span>XR</span> <small style="font-size:11px;color:#8a93a3">v56</small></h1>
   <input id="nameInput" placeholder="Tu nombre" maxlength="16" autocomplete="off" style="text-transform:none">
   <input id="roomInput" placeholder="Código de sala (ej. mono42)" maxlength="20" autocomplete="off">
   <div class="row">
@@ -133,7 +133,7 @@
       <li><b>VR:</b> empuja el suelo/cajas con las manos para moverte y saltar. Golpea a otros con la mano rápida. Dedos: gatillo = índice, grip = los otros dedos, tocar A/B/X/Y = pulgar.</li>
       <li><b>Altura:</b> joystick DERECHO abajo = más bajo, arriba = más alto. Los brazos se ajustan solos para que siempre alcances el suelo. Se guarda.</li>
       <li><b>Nombre:</b> escríbelo en el panel o en la computadora (MODOS → 3). Se ve sobre tu cabeza.</li>
-      <li><b>Live cam:</b> B (mando derecho) o tecla C la saca. Toca B para soltarla (se queda flotando) y otra vez para agarrarla (o agárrala con el grip). Mantén B para guardarla. Grip o clic del joystick cambian el ángulo. A = foto; mantén A = grabar video (toca A para parar). Teclas: K foto, R grabar, G soltar.</li>
+      <li><b>Live cam:</b> B (mando derecho) o tecla C la saca. Toca B para soltarla (se queda flotando) y otra vez para agarrarla (o agárrala con el grip). Mantén B para guardarla. Grip o clic del joystick cambian el ángulo. A = foto; mantén A = grabar video (toca A para parar). Teclas: K foto, R grabar, G soltar. Micrófono: clic del joystick izquierdo o tecla M lo prende/apaga (tu voz sale en los videos).</li>
       <li><b>Mod menu:</b> creador y mods abren una tablita en la mano izquierda con el botón X (o tecla X): volar (gatillo derecho), saltar alto, salto lento, baja/alta gravedad, speed boost, monedas infinitas y mapa arcoíris para todos.</li>
       <li><b>Mods:</b> el creador (👑) da o quita mod. Creador y mods (🛡️) cambian de martillo con el botón Y (o tecla H): rojo = banear, azul = expulsar, dorado = dar/quitar mod (solo creador). Golpea al jugador con el martillo.</li>
       <li><b>Skins y monedas:</b> cada día recibes monedas. Compra skins de animales en el panel o en la computadora (SKINS). El pase de juego desbloquea skins exclusivas. Hay una moneda escondida en cada mapa.</li>
@@ -197,7 +197,9 @@ const CONFIG = {
   videoWidth: 854,              // resolución del video de la cámara
   videoHeight: 480,
   videoFps: 24,
-  videoMaxSeconds: 180,         // se detiene sola a los 3 minutos
+  videoMaxSeconds: 180,
+  videoMic: true,               // grabar tu voz con el micrófono en los videos
+  micVolume: 1.4,               // volumen de tu voz en el video         // se detiene sola a los 3 minutos
   skyTextMax: 40,               // letras máximas del texto en el cielo
   swingPump: 3.0,               // cuánto te impulsa mover el brazo mientras cuelgas de una cuerda
   longArmsFactor: 1.45,         // mod menu "Brazos largos": cuánto más lejos llegan tus manos
@@ -1897,7 +1899,7 @@ function drawHUD() {
   if (elapsed < hudNext) return;
   hudNext = elapsed + 0.15;
   const players = 1 + [...remotes.keys()].filter(k => k !== 'dummy').length;
-  const l0 = `v55 · ${roleIcon(myRole())}${ID.name} · 🪙${coinText()} · `;
+  const l0 = `v56 · ${roleIcon(myRole())}${ID.name} · 🪙${coinText()} · `;
   const l1 = l0 + (roomCode ? `Sala: ${roomCode}  ·  Jugadores: ${players}` : 'Sin sala (modo solo)');
   let l2 = `Vel: ${loco.vel.length().toFixed(1)} m/s  ${loco.touching[0] || loco.touching[1] ? '· agarrado' : ''}`;
   if (GAME.active) {
@@ -2095,7 +2097,7 @@ ui.create.addEventListener('click', createRoom);
 /* ---------- Auto-actualización ----------
    GitHub Pages y el navegador del Quest guardan versiones viejas de la página.
    Al abrir (y cada minuto fuera de VR) revisamos si hay una versión más nueva y recargamos. */
-const MY_VERSION = 55;
+const MY_VERSION = 56;
 async function checkUpdate() {
   if (renderer.xr.isPresenting) return;
   try {
@@ -2933,6 +2935,7 @@ const CAM_MODES = [
 const PHOTO = { held: true, hand: 1, bDownAt: -1, bLong: false, aDownAt: -1, aLong: false, gripWas: [false, false], on: false, mode: 1, bWas: false, aWas: false, sWas: false, gWas: false, devInit: false, next: 0, orbitA: 0, fixedSet: false };
 const REC = { on: false, mr: null, chunks: [], start: 0, next: 0, labelNext: 0, dest: null };
 REC.cv = document.createElement('canvas');
+const MIC = { want: CONFIG.videoMic, stream: null, asking: false, denied: false, src: null, wasClick: false };
 PHOTO.rt = new THREE.WebGLRenderTarget(480, 360); PHOTO.rt.texture.colorSpace = THREE.SRGBColorSpace; // colores correctos
 PHOTO.cam = new THREE.PerspectiveCamera(70, 4 / 3, 0.03, 120);
 scene.add(PHOTO.cam);
@@ -2953,7 +2956,11 @@ PHOTO.dev = new THREE.Group();
   // lente atrás (para el modo "en la mano")
   const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.025, 0.03, 20).rotateX(Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x0c0d10, metalness: 0.6, roughness: 0.2 }));
   lens.position.set(0.08, 0.06, -0.025);
-  PHOTO.dev.add(frame, PHOTO.screen, grip, PHOTO.label, lens);
+  // micrófono arriba de la cámara (se pone rojo cuando está grabando tu voz)
+  const micBody = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.05, 10), frameM); micBody.position.set(-0.09, 0.125, -0.005);
+  PHOTO.micHead = new THREE.Mesh(new THREE.SphereGeometry(0.024, 12, 10), new THREE.MeshStandardMaterial({ color: 0x9aa0a6, metalness: 0.6, roughness: 0.35 }));
+  PHOTO.micHead.position.set(-0.09, 0.16, -0.005);
+  PHOTO.dev.add(frame, PHOTO.screen, grip, PHOTO.label, lens, micBody, PHOTO.micHead);
   PHOTO.dev.visible = false; scene.add(PHOTO.dev);
 }
 // --- la cámara voladora (se ve en el mundo, para que todos sepan que hay cámara) ---
@@ -2979,16 +2986,42 @@ function drawCamLabel() {
   c.fillStyle = '#fff'; c.font = 'bold 34px system-ui, sans-serif';
   if (REC.on) {
     const t = Math.floor(elapsed - REC.start);
-    c.fillStyle = '#ff5050'; c.fillText(`REC ${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')} · ${CAM_MODES[PHOTO.mode].name}`, 54, 44);
-  } else c.fillText(`LIVE · ${CAM_MODES[PHOTO.mode].name}  (${PHOTO.mode + 1}/${CAM_MODES.length})`, 54, 44);
+    c.fillStyle = '#ff5050'; c.fillText(`REC ${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')} ${REC.micOn ? '🎤' : '🔇'} · ${CAM_MODES[PHOTO.mode].name}`, 54, 44);
+  } else c.fillText(`LIVE ${MIC.want ? '🎤' : '🔇'} · ${CAM_MODES[PHOTO.mode].name}  (${PHOTO.mode + 1}/${CAM_MODES.length})`, 54, 44);
   PHOTO.labelTex.needsUpdate = true;
 }
 drawCamLabel();
 function togglePhotoCam() {
   PHOTO.on = !PHOTO.on; PHOTO.dev.visible = PHOTO.on; PHOTO.held = true; PHOTO.hand = 1; PHOTO.devInit = false;
   if (!PHOTO.on) { PHOTO.drone.visible = false; if (REC.on) stopRecording(); }
+  else if (MIC.want) askMic();
   hudFlash(PHOTO.on ? `📷 Live cam: ${CAM_MODES[PHOTO.mode].name}` : 'Cámara guardada');
 }
+/* ---------- MICRÓFONO de la cámara: tu voz se graba en los videos ----------
+   Se pide permiso la primera vez que sacas la cámara. Clic del joystick IZQUIERDO (o tecla M) = prender/apagar. */
+function askMic() {
+  if (MIC.stream || MIC.asking || MIC.denied || !navigator.mediaDevices?.getUserMedia) return;
+  MIC.asking = true;
+  navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } })
+    .then(st => { MIC.stream = st; hudFlash('🎤 Micrófono listo: tu voz sale en los videos'); drawCamLabel(); })
+    .catch(() => { MIC.denied = true; hudFlash('🔇 Sin permiso del micrófono (actívalo en el navegador)'); })
+    .finally(() => { MIC.asking = false; });
+}
+function toggleMic() {
+  MIC.want = !MIC.want;
+  if (MIC.want) { MIC.denied = false; askMic(); }
+  if (REC.on) { MIC.want ? micToRecording() : micOffRecording(); }
+  hudFlash(MIC.want ? '🎤 Micrófono prendido' : '🔇 Micrófono apagado'); drawCamLabel();
+}
+function micToRecording() { // mezcla tu voz con el sonido del juego en el video
+  if (!MIC.stream || !REC.dest || !actx || MIC.src) return;
+  try { MIC.src = actx.createMediaStreamSource(MIC.stream); MIC.gain = actx.createGain(); MIC.gain.gain.value = CONFIG.micVolume; MIC.src.connect(MIC.gain); MIC.gain.connect(REC.dest); REC.micOn = true; } catch (_) {}
+}
+function micOffRecording() {
+  try { MIC.src?.disconnect(); MIC.gain?.disconnect(); } catch (_) {}
+  MIC.src = null; MIC.gain = null; REC.micOn = false;
+}
+window.addEventListener('keydown', e => { if (e.code === 'KeyM' && PHOTO.on && document.activeElement?.tagName !== 'INPUT') toggleMic(); });
 function nextCamMode() {
   PHOTO.mode = (PHOTO.mode + 1) % CAM_MODES.length;
   PHOTO.fixedSet = false;
@@ -3072,8 +3105,10 @@ function startRecording() {
     if (actx) {
       REC.dest = actx.createMediaStreamDestination();
       REC.dest.stream.getAudioTracks().forEach(t => stream.addTrack(t));
-    }
+      if (MIC.want) micToRecording();
+    } else if (MIC.want && MIC.stream) MIC.stream.getAudioTracks().forEach(t => stream.addTrack(t)); // sin sonido del juego: solo tu voz
   } catch (_) {}
+  if (MIC.want && !MIC.stream) askMic();
   const types = ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4'];
   const mime = types.find(t => { try { return MediaRecorder.isTypeSupported(t); } catch (_) { return false; } }) || '';
   try { REC.mr = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 4000000 } : { videoBitsPerSecond: 4000000 }); }
@@ -3091,6 +3126,7 @@ function stopRecording() {
   if (!REC.on) return;
   REC.on = false;
   try { REC.mr.stop(); } catch (_) {}
+  micOffRecording();
   PHOTO.screen.material.map = PHOTO.rt.texture; PHOTO.screen.material.needsUpdate = true;
   haptic(1, 0.6, 80); hudFlash('⏹️ Guardando video…'); drawCamLabel();
 }
@@ -3138,6 +3174,10 @@ function camLookFrom(pos, target, k) {
 }
 function updatePhotoCam(dt) {
   const gp = inputSourceForHand[1]?.gamepad;
+  const lclick = inputSourceForHand[0]?.gamepad?.buttons?.[3]?.pressed || false;
+  if (lclick && !MIC.wasClick && PHOTO.on) toggleMic();
+  MIC.wasClick = lclick;
+  if (PHOTO.micHead) PHOTO.micHead.material.color.setHex(!MIC.want || MIC.denied ? 0x555555 : REC.on && REC.micOn ? ((elapsed % 1) < 0.5 ? 0xff3030 : 0x992020) : 0x9aa0a6);
   const bb = gp?.buttons?.[5]?.pressed || false, ab = gp?.buttons?.[4]?.pressed || false, sb = gp?.buttons?.[3]?.pressed || false;
   const gb = (gp?.buttons?.[1]?.value || 0) > 0.6; // gatillo de abajo (grip) = cambiar perspectiva
   // B: toque = sacar / soltar / agarrar la cámara · mantener = guardarla
