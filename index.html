@@ -103,7 +103,7 @@
 <body>
 
 <div id="ui">
-  <h1>SLAP TAG <span>XR</span> <small style="font-size:11px;color:#8a93a3">v69</small></h1>
+  <h1>SLAP TAG <span>XR</span> <small style="font-size:11px;color:#8a93a3">v70</small></h1>
   <input id="nameInput" placeholder="Tu nombre" maxlength="16" autocomplete="off" style="text-transform:none">
   <input id="roomInput" placeholder="Código de sala (ej. mono42)" maxlength="20" autocomplete="off">
   <div class="row">
@@ -203,7 +203,7 @@ const CONFIG = {
   videoFps: 24,
   videoMaxSeconds: 180,
   musicVolume: 0.55,            // volumen de la música del bosque
-  musicBpm: 108,                // velocidad de la música (tranquila)
+  musicBpm: 112,                // velocidad de la música (bossa relajada)
   hauntCodes: { sabana: 'sabana', estatico: 'estatico' }, // código de sala → fantasma (puedes cambiar los códigos aquí)
   screamers: true,              // sustos con cara y grito en las salas embrujadas
   screamerVolume: 0.7,
@@ -2252,7 +2252,7 @@ function drawHUD() {
   if (elapsed < hudNext) return;
   hudNext = elapsed + 0.15;
   const players = 1 + [...remotes.keys()].filter(k => k !== 'dummy').length;
-  const l0 = `v69 · ${roleIcon(myRole())}${ID.name} · 🪙${coinText()} · `;
+  const l0 = `v70 · ${roleIcon(myRole())}${ID.name} · 🪙${coinText()} · `;
   const l1 = l0 + (roomCode ? `Sala: ${roomCode}  ·  Jugadores: ${players}` : 'Sin sala (modo solo)');
   let l2 = `Vel: ${loco.vel.length().toFixed(1)} m/s  ${loco.touching[0] || loco.touching[1] ? '· agarrado' : ''}`;
   if (GAME.active) {
@@ -2450,7 +2450,7 @@ ui.create.addEventListener('click', createRoom);
 /* ---------- Auto-actualización ----------
    GitHub Pages y el navegador del Quest guardan versiones viejas de la página.
    Al abrir (y cada minuto fuera de VR) revisamos si hay una versión más nueva y recargamos. */
-const MY_VERSION = 69;
+const MY_VERSION = 70;
 async function checkUpdate() {
   if (renderer.xr.isPresenting) return;
   try {
@@ -3758,71 +3758,82 @@ function updateBots(dt) {
    ========================================================================== */
 const MUSIC = { on: true, out: null, next: 0, step: 0, birdNext: 0, playing: false };
 try { const v = localStorage.getItem('slaptag-music'); if (v === '0') MUSIC.on = false; } catch (_) {}
-// estilo menú de consola: relajado y jazzero (acordes con 7as, piano eléctrico, bajo que camina, escobillas).
-// Todo original: la progresión y la melodía las genera este código.
-const CHORDS = [ // [raíz, notas del acorde] en semitonos desde Do
-  [0, [4, 7, 11, 14]], [9, [12, 16, 19, 23]], [2, [5, 9, 12, 16]], [7, [11, 14, 17, 21]],   // Cmaj9 Am9 Dm9 G13
-  [4, [7, 11, 14, 17]], [9, [13, 16, 19, 22]], [2, [5, 9, 12, 16]], [7, [11, 14, 17, 20]],  // Em7 A7 Dm9 G7(b9)
-];
+// Estilo "plaza" relajado: bossa nova suave con guitarra de nylon, bajo de cuerda, piano eléctrico y reverb.
+// Todo es original y se genera con código (nada de archivos de audio).
 const mHz = (semi) => 261.63 * Math.pow(2, semi / 12);
-const SCALE = [0, 2, 4, 5, 7, 9, 11];
-const MELODY = (() => { // 8 compases × 8 corcheas, frases de 2 compases con pausas
-  let seed = 2024; const r = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
-  const rhythm = [1, 0, 1, 1, 0, 1, 0, 0, 0, 1, 1, 0, 1, 0, 0, 0]; // patrón juguetón (se repite y cambia)
-  const out = []; let deg = 9;
-  for (let i = 0; i < 64; i++) {
-    const phrase = Math.floor(i / 16), k = i % 16;
-    const on = phrase === 3 ? (k < 9 ? rhythm[k] : k === 9 ? 1 : 0) : (phrase === 1 ? rhythm[(k + 2) % 16] : rhythm[k]);
-    if (!on) { out.push(null); continue; }
-    const ch = CHORDS[Math.floor(i / 8)];
-    if (k === 0 || r() < 0.4) { const tones = ch[1].map(n => n % 12); const pick = tones[Math.floor(r() * tones.length)];
-      deg = SCALE.indexOf(pick) >= 0 ? SCALE.indexOf(pick) + 7 : deg; }            // cae en una nota del acorde
-    else deg = Math.max(5, Math.min(13, deg + [-1, 1, 1, 2, -2][Math.floor(r() * 5)]));
-    let semi = SCALE[deg % 7] + 12 * Math.floor(deg / 7);
-    if (phrase === 3 && k === 9) semi = 24;                                           // termina en Do
-    out.push({ semi: semi + 12, grace: r() < 0.15 });                               // a veces una notita de adorno
-  }
-  return out; })();
-function mTone(t, f, dur, type, vol, attack = 0.005, dest) {
-  const o = actx.createOscillator(), g = actx.createGain();
-  o.type = type; o.frequency.setValueAtTime(f, t);
-  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + attack); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  o.connect(g).connect(dest || MUSIC.out); o.start(t); o.stop(t + dur + 0.05);
+const CHORDS = [ // [raíz, notas] semitonos desde Do (Do4 = 0)
+  [0, [4, 7, 11, 14]], [9, [12, 16, 19, 23]], [2, [5, 9, 12, 16]], [7, [11, 14, 17, 21]],
+  [0, [4, 7, 11, 14]], [9, [13, 16, 19, 22]], [2, [5, 9, 12, 17]], [7, [11, 14, 17, 21]],
+  [4, [7, 11, 14, 17]], [9, [13, 16, 19, 22]], [2, [5, 9, 12, 16]], [7, [11, 14, 17, 20]],
+  [5, [9, 12, 16, 19]], [7, [11, 14, 17, 21]], [0, [4, 7, 11, 14]], [0, [4, 7, 11, 16]],
+];
+// melodía original (16 compases, corcheas): número = semitono desde Do5, null = silencio, '-' = sigue sonando
+const _ = null, H = '-';
+const MELODY = [
+  4, H, 7, H, 9, 7, H, _,   4, H, 2, H, 0, H, H, _,   2, H, 4, H, 7, 4, H, _,   2, H, H, H, H, _, _, _,
+  4, H, 7, H, 9, 12, H, _,  11, H, 9, H, 7, H, H, _,  9, H, 7, H, 4, 2, H, _,   4, H, H, H, H, _, _, _,
+  7, H, 11, H, 14, 11, H, _, 9, H, 13, H, 12, H, H, _, 9, H, 7, H, 5, 4, H, _,  2, H, 4, H, 7, H, H, _,
+  9, H, 7, H, 9, 12, H, _,  11, H, 9, H, 7, H, 4, _,  2, H, 4, H, 0, H, H, H,   H, H, H, _, _, _, _, _,
+];
+const KS_CACHE = new Map();
+function ksBuffer(freq, dur, bright) { // cuerda que vibra (Karplus-Strong): suena a guitarra/bajo de verdad
+  const key = Math.round(freq * 10) + '|' + bright;
+  if (KS_CACHE.has(key)) return KS_CACHE.get(key);
+  const sr = actx.sampleRate, n = Math.floor(sr * dur), N = Math.max(2, Math.round(sr / freq));
+  const buf = actx.createBuffer(1, n, sr), y = buf.getChannelData(0);
+  let last = 0; for (let i = 0; i < N; i++) { const r = Math.random() * 2 - 1; last = last + bright * (r - last); y[i] = last; }
+  const decay = 0.996 - (freq > 300 ? 0.002 : 0);
+  for (let i = N; i < n; i++) y[i] = decay * 0.5 * (y[i - N] + y[i - N - 1 < 0 ? 0 : i - N - 1]);
+  for (let i = 0; i < 200 && i < n; i++) y[i] *= i / 200; // sin "click"
+  KS_CACHE.set(key, buf); return buf;
 }
-function ePiano(t, f, dur, vol) { mTone(t, f, dur, 'sine', vol, 0.012); mTone(t, f * 2, dur * 0.35, 'sine', vol * 0.18, 0.008); } // piano eléctrico suave
-function celesta(t, f, vol) { mTone(t, f, 0.45, 'sine', vol, 0.004); mTone(t, f * 2, 0.25, 'sine', vol * 0.3, 0.003); mTone(t, f * 3, 0.1, 'triangle', vol * 0.12, 0.002); } // melodía tipo cajita
-function softLead(t, f, dur, vol) { // piano suave y redondo, en registro medio (sin agudos)
-  const o = actx.createOscillator(), o2 = actx.createOscillator(), g = actx.createGain(), lp = actx.createBiquadFilter();
-  o.type = 'triangle'; o2.type = 'sine'; o.frequency.setValueAtTime(f, t); o2.frequency.setValueAtTime(f * 2, t);
-  lp.type = 'lowpass'; lp.frequency.setValueAtTime(2400, t); lp.frequency.exponentialRampToValueAtTime(900, t + dur);
-  const g2 = actx.createGain(); g2.gain.value = 0.2;
-  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.012); g.gain.exponentialRampToValueAtTime(vol * 0.45, t + 0.25); g.gain.exponentialRampToValueAtTime(0.0001, t + Math.max(0.3, dur) + 0.25);
-  o.connect(lp); o2.connect(g2).connect(lp); lp.connect(g).connect(MUSIC.out);
-  o.start(t); o2.start(t); o.stop(t + dur + 0.6); o2.stop(t + dur + 0.6);
+function pluck(t, f, vol, bright, dur = 1.6, pan = 0) {
+  const src = actx.createBufferSource(); src.buffer = ksBuffer(f, dur, bright);
+  const g = actx.createGain(); g.gain.value = vol;
+  const p = actx.createStereoPanner ? actx.createStereoPanner() : null;
+  if (p) { p.pan.value = pan; src.connect(g).connect(p).connect(MUSIC.out); } else src.connect(g).connect(MUSIC.out);
+  src.start(t);
 }
-function bass(t, f, dur, vol) { mTone(t, f, dur, 'triangle', vol, 0.01); mTone(t, f, dur * 0.4, 'sine', vol * 0.6, 0.005); }
-function noiseHit(t, dur, freq, vol, type = 'highpass') {
+function rhodes(t, f, dur, vol, pan = 0) { // piano eléctrico (síntesis FM), cálido
+  const c = actx.createOscillator(), m = actx.createOscillator(), mg = actx.createGain(), g = actx.createGain();
+  c.frequency.setValueAtTime(f, t); m.frequency.setValueAtTime(f, t);
+  mg.gain.setValueAtTime(f * 1.4, t); mg.gain.exponentialRampToValueAtTime(f * 0.15, t + 0.6);
+  m.connect(mg).connect(c.frequency);
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.01); g.gain.exponentialRampToValueAtTime(vol * 0.35, t + 0.5); g.gain.exponentialRampToValueAtTime(0.0001, t + dur + 0.4);
+  const p = actx.createStereoPanner ? actx.createStereoPanner() : null;
+  if (p) { p.pan.value = pan; c.connect(g).connect(p).connect(MUSIC.out); } else c.connect(g).connect(MUSIC.out);
+  c.start(t); m.start(t); c.stop(t + dur + 0.5); m.stop(t + dur + 0.5);
+}
+function leadNote(t, f, dur, vol) { // la melodía: piano eléctrico más presente + un poquito de vibrato
+  rhodes(t, f, dur, vol, 0);
+  const o = actx.createOscillator(), g = actx.createGain(), lfo = actx.createOscillator(), lg = actx.createGain(), lp = actx.createBiquadFilter();
+  o.type = 'triangle'; o.frequency.setValueAtTime(f, t); lfo.frequency.value = 5; lg.gain.value = f * 0.006; lfo.connect(lg).connect(o.frequency);
+  lp.type = 'lowpass'; lp.frequency.value = 1800;
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol * 0.35, t + 0.04); g.gain.setValueAtTime(vol * 0.3, t + dur * 0.8); g.gain.exponentialRampToValueAtTime(0.0001, t + dur + 0.15);
+  o.connect(lp).connect(g).connect(MUSIC.out); o.start(t); lfo.start(t); o.stop(t + dur + 0.2); lfo.stop(t + dur + 0.2);
+}
+function perc(t, dur, freq, vol, type = 'bandpass', q = 1) {
   const len = Math.floor(actx.sampleRate * dur), b = actx.createBuffer(1, len, actx.sampleRate), d = b.getChannelData(0);
-  for (let k = 0; k < len; k++) d[k] = (Math.random() * 2 - 1) * Math.pow(1 - k / len, 1.5);
-  const src = actx.createBufferSource(); src.buffer = b; const f = actx.createBiquadFilter(); f.type = type; f.frequency.value = freq;
+  for (let k = 0; k < len; k++) d[k] = (Math.random() * 2 - 1) * Math.pow(1 - k / len, 3);
+  const src = actx.createBufferSource(); src.buffer = b; const f = actx.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q;
   const g = actx.createGain(); g.gain.value = vol; src.connect(f).connect(g).connect(MUSIC.out); src.start(t);
 }
-function bird(t) {
-  const n = 2 + Math.floor(Math.random() * 2), base = 2600 + Math.random() * 1400;
-  for (let i = 0; i < n; i++) {
-    const o = actx.createOscillator(), g = actx.createGain(), tt = t + i * 0.13;
-    o.type = 'sine'; o.frequency.setValueAtTime(base, tt); o.frequency.exponentialRampToValueAtTime(base * (1.3 + Math.random() * 0.4), tt + 0.08);
-    g.gain.setValueAtTime(0.0001, tt); g.gain.exponentialRampToValueAtTime(0.025, tt + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, tt + 0.1);
-    o.connect(g).connect(MUSIC.out); o.start(tt); o.stop(tt + 0.12);
-  }
+function makeReverb() { // eco de salón (respuesta generada)
+  const sr = actx.sampleRate, len = Math.floor(sr * 2.2), ir = actx.createBuffer(2, len, sr);
+  for (let ch = 0; ch < 2; ch++) { const d = ir.getChannelData(ch); let lp = 0; for (let i = 0; i < len; i++) { lp += 0.35 * ((Math.random() * 2 - 1) - lp); d[i] = lp * Math.pow(1 - i / len, 3.2); } }
+  const cv = actx.createConvolver(); cv.buffer = ir; return cv;
 }
+// clave de bossa (3-2) en dieciseisavos sobre 2 compases
+const CLAVE = [1,0,0,1, 0,0,1,0, 0,0,1,0, 1,0,0,0,  0,0,1,0, 0,1,0,0, 1,0,0,0, 0,0,0,0];
 function updateMusic() {
   const want = MUSIC.on && CONFIG.sound && currentMap === 'park' && !NULLM.on && !HAUNT.kind && !(BOTS.on && BOT_MODES[BOTS.mode].id === 'dance');
   if (!actx) return;
   if (!MUSIC.out) {
     MUSIC.out = actx.createGain(); MUSIC.out.gain.value = 0;
-    const warm = actx.createBiquadFilter(); warm.type = 'lowpass'; warm.frequency.value = 6500; // sonido cálido
-    warm.frequency.value = 4200; MUSIC.out.connect(warm).connect(actx.destination);
+    const master = actx.createGain(); master.gain.value = 1;
+    const tone = actx.createBiquadFilter(); tone.type = 'lowpass'; tone.frequency.value = 7000;
+    const rev = makeReverb(), wet = actx.createGain(); wet.gain.value = 0.28;
+    MUSIC.out.connect(tone); tone.connect(master); tone.connect(rev).connect(wet).connect(master); master.connect(actx.destination);
   }
   const now = actx.currentTime;
   if (want !== MUSIC.playing) {
@@ -3832,24 +3843,29 @@ function updateMusic() {
     if (want) MUSIC.next = Math.max(MUSIC.next, now + 0.1);
   }
   if (!MUSIC.playing) return;
-  const beat = 60 / CONFIG.musicBpm, eighth = beat / 2;
+  const beat = 60 / CONFIG.musicBpm, six = beat / 4; // dieciseisavos
   while (MUSIC.next < now + 0.3) {
-    const i = MUSIC.step % 64, bar = Math.floor(i / 8), [root, tones] = CHORDS[bar], nextRoot = CHORDS[(bar + 1) % 8][0];
-    const onBeat = i % 2 === 0, t = MUSIC.next + (onBeat ? 0 : eighth * 0.33); // swing de jazz
-    const m = MELODY[i];
-    if (m) { let len = 1; while (len < 4 && !MELODY[(i + len) % 64]) len++; // la nota dura hasta la siguiente (ligado)
-      softLead(t, mHz(m.semi - 12), eighth * len * 0.95, 0.075); }
-    // piano eléctrico: acorde en el "y" del 2 y del 4 (contratiempo relajado)
-    if (i % 8 === 3 || i % 8 === 7) for (const n of tones) ePiano(t, mHz(n - 12), beat * 0.9, 0.022);
-    if (i % 8 === 0) for (const n of tones) ePiano(t, mHz(n - 12), beat * 1.6, 0.016);
-    // bajo que camina: raíz, nota del acorde, quinta, y una nota que se acerca al siguiente acorde
-    if (onBeat) { const q = (i % 8) / 2; const walk = [root, root + 4 - (tones[0] - root === 3 ? 1 : 0), root + 7, nextRoot + (nextRoot > root ? -1 : 1)][q];
-      bass(t, mHz(walk - 24), beat * 0.85, 0.13); }
-    // escobillas y aro de tambor
-    noiseHit(t, onBeat ? 0.14 : 0.08, 3200, onBeat ? 0.018 : 0.012, 'bandpass'); // escobilla suave
-    if (i % 4 === 2) noiseHit(t, 0.05, 2500, 0.06, 'bandpass');
-    if (i % 8 === 0) mTone(t, 90, 0.18, 'sine', 0.09, 0.003);
-    MUSIC.step++; MUSIC.next += eighth;
+    const n = MUSIC.step % 256, t = MUSIC.next, bar = Math.floor(n / 16), pos = n % 16, [root, tones] = CHORDS[bar];
+    const e = n / 2; // corchea
+    if (n % 2 === 0) { // melodía (en corcheas)
+      const mi = e % 128, m = MELODY[mi];
+      if (typeof m === 'number') { let len = 1; while (len < 8 && MELODY[(mi + len) % 128] === '-') len++; leadNote(t, mHz(m + 12), beat / 2 * len * 0.92, 0.07); }
+    }
+    // guitarra de nylon: patrón de bossa (pulgar en 1 y 3, acordes a contratiempo)
+    if (pos === 0 || pos === 8) pluck(t, mHz(root - 12), 0.5, 0.35, 1.4, -0.2);
+    if ([3, 6, 10, 13].includes(pos)) tones.forEach((nt, k) => pluck(t + k * 0.012, mHz(nt - 12), 0.22, 0.5, 1.2, 0.25));
+    // bajo de cuerda: raíz en 1, quinta en el "y" del 2, raíz en 3
+    if (pos === 0) pluck(t, mHz(root - 24), 0.9, 0.18, 1.0, 0);
+    if (pos === 6) pluck(t, mHz(root - 24 + 7), 0.7, 0.18, 0.8, 0);
+    if (pos === 8) pluck(t, mHz(root - 24), 0.8, 0.18, 1.0, 0);
+    // piano eléctrico: acordes largos y suaves de fondo
+    if (pos === 0 && bar % 2 === 0) tones.forEach(nt => rhodes(t, mHz(nt - 12), beat * 7, 0.018, -0.3));
+    // percusión de bossa: aro (clave), shaker y bombito suave
+    if (CLAVE[n % 32]) perc(t, 0.05, 1700, 0.09, 'bandpass', 6);
+    perc(t, 0.05, 6500, pos % 4 === 2 ? 0.035 : 0.018, 'highpass');
+    if (pos === 0 || pos === 10) { const o = actx.createOscillator(), g = actx.createGain(); o.frequency.setValueAtTime(95, t); o.frequency.exponentialRampToValueAtTime(50, t + 0.15);
+      g.gain.setValueAtTime(0.22, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.2); o.connect(g).connect(MUSIC.out); o.start(t); o.stop(t + 0.22); }
+    MUSIC.step++; MUSIC.next += six;
   }
 }
 function toggleMusic() {
