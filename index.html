@@ -103,7 +103,7 @@
 <body>
 
 <div id="ui">
-  <h1>SLAP TAG <span>XR</span> <small style="font-size:11px;color:#8a93a3">v75</small></h1>
+  <h1>SLAP TAG <span>XR</span> <small style="font-size:11px;color:#8a93a3">v76</small></h1>
   <input id="nameInput" placeholder="Tu nombre" maxlength="16" autocomplete="off" style="text-transform:none">
   <input id="roomInput" placeholder="Código de sala (ej. mono42)" maxlength="20" autocomplete="off">
   <div class="row">
@@ -205,7 +205,7 @@ const CONFIG = {
   musicVolume: 0.55,            // volumen de la música del bosque
   softMusic: true,              // bosque y ciudad con instrumento suavecito; el desierto con guitarra
   musicBpm: 112,                // velocidad de la música (bossa relajada)
-  hauntCodes: { sabana: 'sabana', estatico: 'estatico' }, // código de sala → fantasma (puedes cambiar los códigos aquí)
+  hauntCodes: { sabana: 'sabana', estatico: 'estatico', daisy09: 'expulsor' }, // código de sala → fantasma (puedes cambiar los códigos aquí)
   screamers: true,              // sustos con cara y grito en las salas embrujadas
   screamerVolume: 0.7,
   lipSync: true,                // la boca del mono se abre con tu voz (usa el micrófono)
@@ -2253,7 +2253,7 @@ function drawHUD() {
   if (elapsed < hudNext) return;
   hudNext = elapsed + 0.15;
   const players = 1 + [...remotes.keys()].filter(k => k !== 'dummy').length;
-  const l0 = `v75 · ${roleIcon(myRole())}${ID.name} · 🪙${coinText()} · `;
+  const l0 = `v76 · ${roleIcon(myRole())}${ID.name} · 🪙${coinText()} · `;
   const l1 = l0 + (roomCode ? `Sala: ${roomCode}  ·  Jugadores: ${players}` : 'Sin sala (modo solo)');
   let l2 = `Vel: ${loco.vel.length().toFixed(1)} m/s  ${loco.touching[0] || loco.touching[1] ? '· agarrado' : ''}`;
   if (GAME.active) {
@@ -2451,7 +2451,7 @@ ui.create.addEventListener('click', createRoom);
 /* ---------- Auto-actualización ----------
    GitHub Pages y el navegador del Quest guardan versiones viejas de la página.
    Al abrir (y cada minuto fuera de VR) revisamos si hay una versión más nueva y recargamos. */
-const MY_VERSION = 75;
+const MY_VERSION = 76;
 async function checkUpdate() {
   if (renderer.xr.isPresenting) return;
   try {
@@ -2741,13 +2741,13 @@ const TABLET_ITEMS = [
   ['lowGrav', '🌙 Baja gravedad'], ['highGrav', '🪨 Alta gravedad'], ['speed', '⚡ Speed boost'],
   ['longArms', '💪 Brazos largos'], ['coins', '🪙 Monedas infinitas'], ['skyText', '✏️ Texto en el cielo'], ['tacos', '🌮 Lluvia de tacos'], ['rainbow', '🌈 Mapa arcoíris'], ['close', '✖ Cerrar'],
   ['noclip', '👻 Noclip (atravesar)'], ['saveCp', '📍 Guardar punto'], ['gotoCp', '🧭 Ir al punto'], ['resetAll', '🧯 Reset All'],
-  ['bots', '🤖 Bots + Mecha'], ['botMode', '🕺 Modo de bots'],
+  ['bots', '🤖 Bots + Mecha'], ['botMode', '🕺 Modo de bots'], ['botCount', '🔢 Bots'],
   ['next', '▶ Más opciones'], ['prev', '◀ Página 1'],
 ];
 // dos páginas para que quepa todo
 const TAB_PAGES = [
   ['fly', 'flyFast', 'highJump', 'slowJump', 'lowGrav', 'highGrav', 'speed', 'longArms', 'coins', 'next', 'close'],
-  ['noclip', 'saveCp', 'gotoCp', 'resetAll', 'bots', 'botMode', 'skyText', 'tacos', 'rainbow', 'prev', 'close'],
+  ['noclip', 'saveCp', 'gotoCp', 'resetAll', 'bots', 'botMode', 'botCount', 'skyText', 'tacos', 'rainbow', 'prev', 'close'],
 ];
 const tabItems = () => TAB_PAGES[TABLET.menuPage || 0].map(id => TABLET_ITEMS.find(it => it[0] === id));
 const CHECKPOINT = { map: '', pos: null };
@@ -2769,13 +2769,18 @@ function drawTablet() {
   c.font = 'bold 20px system-ui, sans-serif'; c.textAlign = 'left'; c.fillStyle = FPS.value >= 65 ? '#b9f6ca' : FPS.value >= 45 ? '#ffe082' : '#ff8a80';
   c.fillText(`${FPS.value} FPS`, 26, 36); // contador de FPS
   c.textAlign = 'right'; c.fillStyle = '#8fa3c0'; c.fillText(`pág. ${(TABLET.menuPage || 0) + 1}/2`, W - 26, 36);
-  const ACTIONS = ['close', 'next', 'prev', 'saveCp', 'gotoCp', 'resetAll', 'botMode'];
+  const ACTIONS = ['close', 'next', 'prev', 'saveCp', 'gotoCp', 'resetAll', 'botMode', 'botCount'];
   tabItems().forEach(([id, label], i) => {
     const y = 92 + i * TAB_ROW, on = id === 'bots' ? BOTS.on : id === 'rainbow' ? RAINBOW.on : id === 'tacos' ? TACOS.on : id === 'skyText' ? !!SKY.text : id === 'gotoCp' ? !!CHECKPOINT.pos : CHEATS[id];
     c.fillStyle = id === 'close' ? '#3a2030' : id === 'resetAll' ? '#6a1f1f' : (id === 'next' || id === 'prev') ? '#2a3a5a' : on ? '#2e7d32' : '#232a38';
     c.beginPath(); c.roundRect ? c.roundRect(28, y, W - 56, TAB_BTN, 16) : c.rect(28, y, W - 56, TAB_BTN); c.fill();
     c.fillStyle = '#ffffff'; c.font = 'bold 28px system-ui, sans-serif'; c.textAlign = 'left'; c.fillText(label, 52, y + 34);
-    if (id === 'botMode') { c.textAlign = 'right'; c.fillStyle = '#ffe082'; c.font = 'bold 22px system-ui, sans-serif'; c.fillText(BOT_MODES[BOTS.mode].name, W - 52, y + 33); }
+    if (id === 'botCount') { // [−] número [+]
+      c.fillStyle = '#3a4a6a'; for (const bx of [W - 250, W - 104]) { c.beginPath(); c.roundRect ? c.roundRect(bx, y + 5, 64, 40, 12) : c.rect(bx, y + 5, 64, 40); c.fill(); }
+      c.fillStyle = '#fff'; c.textAlign = 'center'; c.font = 'bold 32px system-ui, sans-serif'; c.fillText('−', W - 218, y + 36); c.fillText('+', W - 72, y + 36);
+      c.fillStyle = '#ffe082'; c.fillText(String(BOTS.count), W - 145, y + 36);
+    }
+    else if (id === 'botMode') { c.textAlign = 'right'; c.fillStyle = '#ffe082'; c.font = 'bold 22px system-ui, sans-serif'; c.fillText(BOT_MODES[BOTS.mode].name, W - 52, y + 33); }
     else if (id === 'gotoCp') { c.textAlign = 'right'; c.fillStyle = on ? '#b9f6ca' : '#8fa3c0'; c.font = 'bold 22px system-ui, sans-serif'; c.fillText(on ? 'listo' : 'sin punto', W - 52, y + 33); }
     else if (!ACTIONS.includes(id)) { c.textAlign = 'right'; c.fillStyle = on ? '#b9f6ca' : '#8fa3c0'; c.font = 'bold 28px system-ui, sans-serif'; c.fillText(on ? 'ON' : 'OFF', W - 52, y + 34); }
   });
@@ -2789,13 +2794,14 @@ function toggleTablet(force) {
   if (!TABLET.open) TABLET.page = 'menu';
   hudFlash(TABLET.open ? 'Mod menu abierto' : 'Mod menu cerrado');
 }
-function pressTablet(i) {
+function pressTablet(i, px = 512) {
   const it = tabItems()[i], id = it?.[0];
   if (!id || elapsed < TABLET.cool) return;
   TABLET.cool = elapsed + 0.2; pcClick(); haptic(1, 0.3, 25);
   if (id === 'close') return toggleTablet(false);
   if (id === 'bots') { setBots(!BOTS.on); drawTablet(); return; }
   if (id === 'botMode') { nextBotMode(); drawTablet(); return; }
+  if (id === 'botCount') { changeBotCount(px < 512 - 160 ? -1 : 1); drawTablet(); return; }
   if (id === 'next' || id === 'prev') { TABLET.menuPage = id === 'next' ? 1 : 0; drawTablet(); return; }
   if (id === 'saveCp') { CHECKPOINT.map = currentMap; CHECKPOINT.pos = rig.position.clone(); hudFlash('📍 Punto guardado'); drawTablet(); return; }
   if (id === 'gotoCp') {
@@ -2870,7 +2876,7 @@ function tabletTap(px, py) {
     return;
   }
   const i = Math.floor((py - 92) / TAB_ROW);
-  if (i >= 0 && i < tabItems().length && ((py - 92) % TAB_ROW) < TAB_BTN) pressTablet(i);
+  if (i >= 0 && i < tabItems().length && ((py - 92) % TAB_ROW) < TAB_BTN) pressTablet(i, px);
 }
 const KBD_ROWS = ['1234567890', 'QWERTYUIOP', 'ASDFGHJKLÑ', 'ZXCVBNM!?'];
 function kbdPress(k) {
@@ -2998,7 +3004,7 @@ function desktopWardClick() {
   return true;
 }
 window.addEventListener('keydown', e => { if (e.code === 'KeyO' && document.activeElement?.tagName !== 'INPUT') toggleWardrobe(); });
-window.addEventListener('keydown', e => { if (e.code === 'KeyN' && BOTS.on && document.activeElement?.tagName !== 'INPUT') nextBotMode(); });
+window.addEventListener('keydown', e => { if (document.activeElement?.tagName === 'INPUT') return; if (e.code === 'KeyN' && BOTS.on) nextBotMode(); if (e.code === 'Minus') changeBotCount(-1); if (e.code === 'Equal') changeBotCount(1); });
 
 /* ---------- Texto en el cielo (lo pone un mod para todos) ---------- */
 const SKY = { text: '', by: '', cv: document.createElement('canvas'), yaw: 0 };
@@ -3453,6 +3459,83 @@ HAUNT.estatico = new THREE.Group();
   for (const sx of [-1, 1]) { const e = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.02, 0.01), eyeM); e.position.set(sx * 0.06, 1.46, -0.125); HAUNT.estatico.add(e); }
   HAUNT.estatico.visible = false; scene.add(HAUNT.estatico);
 }
+// --- El Expulsor (código daisy09): sombra altísima con máscara rota. Si te alcanza, te saca de la sala ---
+HAUNT.expulsor = new THREE.Group();
+{
+  const black = new THREE.MeshStandardMaterial({ color: 0x050507, roughness: 1, fog: false });
+  const mask = new THREE.MeshStandardMaterial({ color: 0xe6e0d4, roughness: 0.6, fog: false });
+  const holeM = new THREE.MeshBasicMaterial({ color: 0x000000, fog: false }), redM = new THREE.MeshBasicMaterial({ color: 0xff1a1a, fog: false });
+  const add = (m, x, y, z) => { m.position.set(x, y, z); HAUNT.expulsor.add(m); return m; };
+  add(new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.3, 1.7, 10), black), 0, 0.95, 0);              // cuerpo flaco tipo túnica
+  add(new THREE.Mesh(new THREE.SphereGeometry(0.2, 16, 12), black), 0, 1.95, 0).scale.set(1, 1.35, 1);  // cabeza alargada
+  const face = add(new THREE.Mesh(new THREE.SphereGeometry(0.19, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.55), mask), 0, 1.97, -0.12);
+  face.rotation.x = -Math.PI / 2; face.scale.set(1, 0.55, 1.25);
+  for (const ex of [-0.07, 0.07]) {
+    add(new THREE.Mesh(new THREE.SphereGeometry(0.045, 12, 8), holeM), ex, 2.02, -0.222).scale.set(1, 1.6, 0.4);
+    HAUNT.expEyes = (HAUNT.expEyes || []).concat(add(new THREE.Mesh(new THREE.SphereGeometry(0.013, 8, 6), redM), ex, 2.0, -0.238));
+  }
+  add(new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.16, 0.01), holeM), 0.03, 1.93, -0.226).rotation.z = 0.5;   // grieta de la máscara
+  add(new THREE.Mesh(new THREE.SphereGeometry(0.035, 10, 8), holeM), 0, 1.86, -0.215).scale.set(1.4, 2.2, 0.4); // boca abierta
+  HAUNT.expArms = [-1, 1].map(sx => { const sh = new THREE.Group(); sh.position.set(sx * 0.2, 1.65, 0); HAUNT.expulsor.add(sh);
+    const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.025, 1.25, 6), black); arm.position.y = -0.62; sh.add(arm);
+    for (let k = -1; k <= 1; k++) { const f = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.004, 0.2, 4), black); f.position.set(k * 0.025, -1.32, 0); f.rotation.z = k * 0.25; sh.add(f); } // dedos largos
+    return sh; });
+  HAUNT.expulsor.visible = false; scene.add(HAUNT.expulsor);
+}
+// pantalla negra de "expulsado"
+HAUNT.kickPlane = (() => {
+  const cv = document.createElement('canvas'); cv.width = 1024; cv.height = 512; const c = cv.getContext('2d');
+  c.fillStyle = '#000'; c.fillRect(0, 0, 1024, 512);
+  c.fillStyle = '#ff2a2a'; c.font = 'bold 92px system-ui, sans-serif'; c.textAlign = 'center'; c.fillText('EXPULSADO', 512, 230);
+  c.fillStyle = '#bbbbbb'; c.font = 'bold 40px system-ui, sans-serif'; c.fillText('El Expulsor te sacó de la sala', 512, 320);
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace;
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 0.8), new THREE.MeshBasicMaterial({ map: t, depthTest: false, depthWrite: false, transparent: true, opacity: 0, fog: false }));
+  m.renderOrder = 10000; m.position.set(0, 0, -0.4); m.visible = false; camera.add(m); return m;
+})();
+function kickSound() {
+  if (!CONFIG.sound || !actx) return;
+  const t = actx.currentTime, o = actx.createOscillator(), g = actx.createGain();
+  o.type = 'sawtooth'; o.frequency.setValueAtTime(70, t); o.frequency.exponentialRampToValueAtTime(30, t + 2.5);
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.35, t + 0.05); g.gain.exponentialRampToValueAtTime(0.0001, t + 2.6);
+  const lp = actx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 400; o.connect(lp).connect(g).connect(actx.destination); o.start(t); o.stop(t + 2.7);
+}
+function kickFromRoom() { // te saca de la sala y te regresa a la casita del árbol
+  HAUNT.kickUntil = elapsed + 3.5; HAUNT.kickPlane.visible = true; HAUNT.kickPlane.material.opacity = 1; kickSound();
+  resetNet(); FORCE_HAUNT = ''; ui.input.value = '';
+  setStatus('👻 El Expulsor te sacó de la sala "daisy09".', 'err');
+  setHaunt(''); if (currentMap !== 'park') setMap('park'); else teleport(SPAWN[0], SPAWN[2], SPAWN[1], 1.0);
+  loco.vel.set(0, 0, 0);
+}
+function updateExpulsor(dt, head) {
+  const G = HAUNT.expulsor, now = elapsed;
+  if (!G.userData.on) { // aparece lejos, entre la niebla, unos segundos después de entrar
+    if (now - HAUNT.enteredAt < 6) return;
+    G.userData.on = true; G.visible = true; HAUNT.expNextHop = now + 2; HAUNT.expCaught = 0;
+    _hf.set(0, 0, -1).applyQuaternion(camera.quaternion); _hf.y = 0; if (_hf.lengthSq() < 1e-4) _hf.set(0, 0, -1); _hf.normalize();
+    G.position.set(rig.position.x + _hf.x * 14, rig.position.y, rig.position.z + _hf.z * 14);
+    ghostSound(false); hudFlash('🕳️ …alguien entró a la sala…');
+  }
+  G.position.y = rig.position.y;
+  G.lookAt(head.x, G.position.y, head.z); G.rotateY(Math.PI);
+  _hv.set(head.x - G.position.x, 0, head.z - G.position.z); const dist = _hv.length(); _hv.normalize();
+  // ¿lo estás mirando? si no, avanza más rápido; si huyes lejos, se teletransporta detrás de ti
+  _hf.set(0, 0, -1).applyQuaternion(camera.quaternion); _hf.y = 0; _hf.normalize();
+  const looking = _hf.dot(_hv) < -0.6;
+  if (HAUNT.expCaught) { // ya te agarró
+    if (now > HAUNT.expCaught) kickFromRoom();
+    return;
+  }
+  G.position.addScaledVector(_hv, dt * (looking ? 0.7 : 1.8) * Math.min(1, dist - 0.6));
+  if (dist > 18 || now > HAUNT.expNextHop) {
+    HAUNT.expNextHop = now + 4 + Math.random() * 3;
+    if (!looking || dist > 18) { const d = Math.max(2.5, Math.min(dist * 0.55, 8)); G.position.set(head.x - _hv.x * d, rig.position.y, head.z - _hv.z * d); staticBurst(); }
+  }
+  G.position.x += (Math.random() - 0.5) * 0.02; // tiembla
+  HAUNT.expArms[0].rotation.x = 0.25 + Math.max(0, 3 - dist) * 0.4 + Math.sin(now * 9) * 0.08; // estira los brazos cuando estás cerca
+  HAUNT.expArms[1].rotation.x = 0.25 + Math.max(0, 3 - dist) * 0.4 + Math.sin(now * 11) * 0.08;
+  HAUNT.expEyes.forEach(e => e.visible = Math.random() > 0.04);
+  if (dist < 1.1) { HAUNT.expCaught = now + 1.1; screamer(); haptic(0, 1, 800); haptic(1, 1, 800); }
+}
 // --- screamer: una cara que te salta enfrente ---
 HAUNT.face = (() => {
   const cv = document.createElement('canvas'); cv.width = 512; cv.height = 512; const c = cv.getContext('2d');
@@ -3497,12 +3580,14 @@ function staticBurst() {
 function setHaunt(kind) {
   HAUNT.kind = kind; HAUNT.group.visible = !!kind;
   HAUNT.sabana.visible = false; HAUNT.estatico.visible = false; HAUNT.face.visible = false; HAUNT.sabana.userData.on = HAUNT.estatico.userData.on = false;
+  HAUNT.expulsor.visible = false; HAUNT.expulsor.userData.on = false; HAUNT.expCaught = 0; HAUNT.enteredAt = elapsed;
   if (kind) {
     HAUNT.hemi = HAUNT.hemi || [hemi.color.getHex(), hemi.groundColor.getHex(), hemi.intensity];
     if (kind === 'sabana') { hemi.color.setHex(0x8a86a8); hemi.groundColor.setHex(0x14121c); hemi.intensity = 0.55; }
+    else if (kind === 'expulsor') { hemi.color.setHex(0x6a5a5a); hemi.groundColor.setHex(0x080303); hemi.intensity = 0.4; }
     else { hemi.color.setHex(0x6c88b8); hemi.groundColor.setHex(0x05070d); hemi.intensity = 0.45; }
     HAUNT.screamAt = elapsed + 2 + Math.random() * 3; // screamer poco después de entrar
-    hudFlash(kind === 'sabana' ? '👻 Algo te está mirando…' : '📺 …la señal se está perdiendo…');
+    hudFlash(kind === 'sabana' ? '👻 Algo te está mirando…' : kind === 'expulsor' ? '🚪 No deberías estar aquí…' : '📺 …la señal se está perdiendo…');
   } else {
     if (HAUNT.hemi) { hemi.color.setHex(HAUNT.hemi[0]); hemi.groundColor.setHex(HAUNT.hemi[1]); hemi.intensity = HAUNT.hemi[2]; HAUNT.hemi = null; }
     setMap(currentMap);
@@ -3518,22 +3603,27 @@ function updateHaunt(dt) {
     HAUNT.face.scale.setScalar(1 + Math.random() * 0.08);
     if (elapsed > HAUNT.screamUntil) HAUNT.face.visible = false;
   }
+  if (HAUNT.kickPlane.visible) { // pantalla de expulsado que se desvanece
+    const k = HAUNT.kickUntil - elapsed; HAUNT.kickPlane.material.opacity = Math.max(0, Math.min(1, k / 1.2));
+    if (k <= 0) HAUNT.kickPlane.visible = false;
+  }
   if (!HAUNT.kind) return;
   if (HAUNT.screamAt && elapsed > HAUNT.screamAt) { HAUNT.screamAt = 0; screamer(); }
-  const sab = HAUNT.kind === 'sabana';
+  const sab = HAUNT.kind === 'sabana' || HAUNT.kind === 'expulsor', exp = HAUNT.kind === 'expulsor';
   for (const sp of HAUNT.mist) { // la neblina se arrastra despacio alrededor de ti
     const u = sp.userData;
     u.ox += dt * u.sp; if (u.ox > 15) u.ox -= 30;
     sp.position.set(rig.position.x + u.ox, rig.position.y + u.y + Math.sin(elapsed * 0.5 + u.ph) * 0.1, rig.position.z + u.oz);
-    sp.material.color.setHex(sab ? 0xcfc8e8 : 0x9fb6d8); sp.material.opacity = 0.35 + Math.sin(elapsed * 0.3 + u.ph) * 0.1;
+    sp.material.color.setHex(exp ? 0x9a8a8a : sab ? 0xcfc8e8 : 0x9fb6d8); sp.material.opacity = 0.35 + Math.sin(elapsed * 0.3 + u.ph) * 0.1;
   }
   // ambiente: noche con niebla (y parpadeos de luz en El Estático)
   if (!RAINBOW.on) {
-    if (sab) scene.background.setRGB(0.06, 0.055, 0.09); else scene.background.setRGB(0.02, 0.03, 0.06 + (Math.random() < 0.04 ? 0.1 : 0));
+    if (exp) scene.background.setRGB(0.04, 0.02, 0.02); else if (sab) scene.background.setRGB(0.06, 0.055, 0.09); else scene.background.setRGB(0.02, 0.03, 0.06 + (Math.random() < 0.04 ? 0.1 : 0));
     scene.fog.color.copy(scene.background); scene.fog.near = 1.2; scene.fog.far = sab ? 17 : 14; // neblina espesa
   }
   if (!sab) { hemi.intensity = Math.random() < 0.03 ? 0.05 : 0.45; if (Math.floor(elapsed * 15) !== HAUNT.lastStatic) { HAUNT.lastStatic = Math.floor(elapsed * 15); drawStatic(); } }
   const head = _hg.copy(rig.position).add(headL);
+  if (exp) { updateExpulsor(dt, head); return; }
   const G = sab ? HAUNT.sabana : HAUNT.estatico;
   // aparece de la nada (todos en la sala lo ven más o menos a la vez)
   const P = sab ? 16 : 13, base = sab ? 101 : 202;
@@ -3577,8 +3667,16 @@ try { const hm = location.hash.match(/#embrujo=(\w+)/); if (hm) FORCE_HAUNT = hm
    caminar, orbitar, bailar, armar mecha (23 bots: piernas → torso → brazos, cabeza esfera) y copiarte (espejo).
    Solo los ves tú (no se mandan por la red).
    ========================================================================== */
-const BOTS = { on: false, mode: 0, list: [], mecha: null, beatNext: 0, beatN: 0, gDown: -1, gBlock: false, asmT0: 0, asmDone: false, head: null, mpos: new THREE.Vector3(), myaw: 0, copyYaw: null };
+const BOTS = { count: 4, on: false, mode: 0, list: [], mecha: null, beatNext: 0, beatN: 0, gDown: -1, gBlock: false, asmT0: 0, asmDone: false, head: null, mpos: new THREE.Vector3(), myaw: 0, copyYaw: null };
 const BOT_MODES = [{ id: 'walk', name: 'Caminar' }, { id: 'orbit', name: 'Orbitar' }, { id: 'dance', name: 'Bailar' }, { id: 'mecha', name: 'Armar mecha' }, { id: 'copy', name: 'Copiarte' }];
+const BOT_COUNTS = [1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 25, 30, 40, 50, 60, 70, 80, 90, 100]; // hasta 100
+const botWant = () => BOT_MODES[BOTS.mode].id === 'mecha' ? MECHA_BOTS : BOTS.count;
+function changeBotCount(dir) {
+  let k = BOT_COUNTS.indexOf(BOTS.count); if (k < 0) k = 3;
+  k = Math.max(0, Math.min(BOT_COUNTS.length - 1, k + dir)); BOTS.count = BOT_COUNTS[k];
+  if (BOTS.on && BOT_MODES[BOTS.mode].id !== 'mecha') setBotCount(BOTS.count);
+  hudFlash(`🔢 Bots: ${BOTS.count}` + (BOTS.count > 40 ? ' (muchos: puede ir más lento)' : '') + (BOT_MODES[BOTS.mode].id === 'mecha' ? ' · el mecha siempre usa 23' : ''));
+}
 const MECHA_SP = 0.58; // separación entre bots del mecha
 const MECHA_BOTS = 23; // 4 + 4 piernas, 5 torso, 5 + 5 brazos (la cabeza es una esfera)
 const BOT_LOOKS = [
@@ -3643,7 +3741,7 @@ function addBot(i) {
   const g = buildGorilla(L.color, L.skin, L.cos);
   scene.add(g.root, ...g.arms, ...g.hands);
   const tag = botTag('🤖 ' + L.name + (i >= BOT_LOOKS.length ? ' ' + (i + 1) : ''), '#b9f6ca'); scene.add(tag);
-  const a = (i / Math.max(4, BOTS.list.length + 1)) * Math.PI * 2 + i * 0.37, R = 3 + (i % 3) * 0.8;
+  const a = i * 2.4, R = 3 + Math.floor(i / 8) * 1.2; // espiral: caben hasta 100
   BOTS.list.push({ g, tag, pos: new THREE.Vector3(rig.position.x + Math.cos(a) * R, rig.position.y, rig.position.z + Math.sin(a) * R), yaw: a, turn: 0, phase: i * 1.7, style: i % 4, from: null });
 }
 function removeBot(b) { scene.remove(b.g.root, ...b.g.arms, ...b.g.hands, b.tag); b.g.mats.forEach(m => m.dispose()); }
@@ -3653,7 +3751,7 @@ function setBotCount(n) {
 }
 function spawnBots() {
   despawnBots();
-  setBotCount(BOT_MODES[BOTS.mode].id === 'mecha' ? MECHA_BOTS : BOT_LOOKS.length);
+  setBotCount(botWant());
   BOTS.mecha = buildMecha(); scene.add(BOTS.mecha.root);
   BOTS.mecha.pos.set(rig.position.x, rig.position.y, rig.position.z - 5);
   if (BOT_MODES[BOTS.mode].id === 'mecha') startMechaAssembly();
@@ -3668,7 +3766,7 @@ function setBots(on) { BOTS.on = on; if (on) spawnBots(); else despawnBots(); hu
 function nextBotMode() {
   BOTS.mode = (BOTS.mode + 1) % BOT_MODES.length; const id = BOT_MODES[BOTS.mode].id;
   if (BOTS.on) {
-    setBotCount(id === 'mecha' ? MECHA_BOTS : BOT_LOOKS.length);
+    setBotCount(botWant());
     if (id === 'mecha') startMechaAssembly(); else if (BOTS.head) { scene.remove(BOTS.head); BOTS.head = null; }
     if (id === 'copy') BOTS.copyYaw = null;
   }
@@ -3732,7 +3830,7 @@ function updateBots(dt) {
   if (mode === 'mecha') { updateMechaBots(dt, t, P, ground); return; }
   if (mode === 'copy') { updateCopyBots(dt, P, ground); return; }
   BOTS.list.forEach((b, i) => {
-    b.tag.visible = true;
+    b.tag.visible = BOTS.list.length <= 12;
     const s = 1, hh = 0.45 * s;
     if (mode === 'walk') { // camina como gorila, dando vueltas cerca de ti
       b.turn += (Math.random() - 0.5) * dt * 2.5; b.turn *= 0.98;
@@ -3741,14 +3839,16 @@ function updateBots(dt) {
       b.yaw += Math.atan2(Math.sin(want - b.yaw), Math.cos(want - b.yaw)) * Math.min(1, dt * (far ? 2 : 0.8));
       _bf.set(-Math.sin(b.yaw), 0, -Math.cos(b.yaw));
       b.pos.addScaledVector(_bf, dt * 1.3); b.pos.y = ground;
-    } else if (mode === 'orbit') { // dan vueltas alrededor de ti, brincando
-      const a = t * 0.9 + (i / BOTS.list.length) * Math.PI * 2, R = 2.6;
+    } else if (mode === 'orbit') { // dan vueltas alrededor de ti, brincando (en anillos si son muchos)
+      const ring = Math.floor(i / 12), inRing = Math.min(12, BOTS.list.length - ring * 12);
+      const a = t * 0.9 / (1 + ring * 0.3) + ((i % 12) / inRing) * Math.PI * 2 + ring * 0.4, R = 2.6 + ring * 1.1;
       b.pos.set(P.x + Math.cos(a) * R, ground + Math.abs(Math.sin(t * 5 + i)) * 0.25, P.z + Math.sin(a) * R);
       b.yaw = Math.atan2(Math.sin(a), -Math.cos(a)) + Math.PI; // mirando hacia donde van
     } else { // bailan en fila frente a ti
       _bf.set(0, 0, -1).applyQuaternion(camera.quaternion); _bf.y = 0; _bf.normalize(); _br.set(-_bf.z, 0, _bf.x);
-      const off = (i - (BOTS.list.length - 1) / 2) * 0.9;
-      _bv.copy(P).addScaledVector(_bf, 2.4).addScaledVector(_br, off); _bv.y = ground;
+      const cols = Math.min(10, BOTS.list.length), row = Math.floor(i / 10), col = i % 10, inRow = Math.min(cols, BOTS.list.length - row * 10);
+      const off = (col - (inRow - 1) / 2) * 0.9;
+      _bv.copy(P).addScaledVector(_bf, 2.4 + row * 1.0).addScaledVector(_br, off); _bv.y = ground;
       b.pos.lerp(_bv, Math.min(1, dt * 3));
       b.yaw = Math.atan2(P.x - b.pos.x, P.z - b.pos.z) + Math.PI; // te miran
       if (b.style === 2) b.yaw += Math.sin(beat * Math.PI * 0.5) > 0.7 ? (beat % 1) * Math.PI * 2 : 0; // giro
@@ -3834,8 +3934,9 @@ function updateCopyBots(dt, P, ground) {
   const hq = new THREE.Quaternion().setFromEuler(new THREE.Euler(_bce.x, botYaw - (_bce.y - BOTS.copyYaw), -_bce.z, 'YXZ'));
   const n = BOTS.list.length;
   BOTS.list.forEach((b, i) => {
-    b.tag.visible = true;
-    _bh.set(P.x, ground, P.z).addScaledVector(F, 2.4).addScaledVector(Rr, (i - (n - 1) / 2) * 1.0);
+    b.tag.visible = n <= 12;
+    const row = Math.floor(i / 10), col = i % 10, inRow = Math.min(10, n - row * 10);
+    _bh.set(P.x, ground, P.z).addScaledVector(F, 2.4 + row * 1.1).addScaledVector(Rr, (col - (inRow - 1) / 2) * 1.0);
     b.pos.lerp(_bh, Math.min(1, dt * 4)); b.pos.y = ground;
     const head = new THREE.Vector3(b.pos.x, ground + headH + (_bcp.y - P.y - headH), b.pos.z);
     const L = mir(handWorld[1], head), R = mir(handWorld[0], head); // tu mano derecha = su mano del mismo lado (espejo)
